@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.7-1 - 2026-11-02
+
+- Update the official Tailscale gateway SDK to 1.104.4. Bump upstream Headscale to 0.29.7.
+
 ## 0.29.6-1 - 2026-10-26
 
 - Update the official Tailscale gateway SDK to 1.104.2. Bump upstream Headscale to 0.29.6. Rebuild for updated alpine:3.24 digest.

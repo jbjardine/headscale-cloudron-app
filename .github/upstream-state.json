@@ -1,10 +1,10 @@
 {
-  "headscale_version": "0.29.6",
-  "headscale_sha256": "7477c374949eea6fb7cf3cbff14dbef49e4d118d9a33557d6764a77ece617e53",
+  "headscale_version": "0.29.7",
+  "headscale_sha256": "e827fc9b12d958bc95b081c4401dd63f8e0471d025b45b508535a920532150a8",
   "headscale_ui_version": "2026.03.17",
   "headscale_ui_sha256": "e959dde83569233a8643917e5c58f596b433709556b86f9e998c729d01a6cb29",
-  "tailscale_version": "1.104.2",
+  "tailscale_version": "1.104.4",
   "alpine_tag": "3.24",
   "alpine_digest": "sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a",
-  "updated_at": "2026-10-26T08:49:48.050456+00:00"
+  "updated_at": "2026-11-02T10:57:38.012077+00:00"
 }
