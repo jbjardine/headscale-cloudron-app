@@ -6,13 +6,23 @@ Cloudron package for [Headscale](https://headscale.net/), with persistent SQLite
 
 ## Install
 
-Add this community app store URL under **App Store → Settings** in Cloudron:
+Requires Cloudron 9.1 or later. This is a community app, not an official Cloudron App Store package.
 
-```text
-https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/CloudronVersions.json
-```
+1. Open **App Store → Add custom app → Community app**.
+2. Paste this catalog URL:
 
-Install **Headscale**, then open **Configure**. The prepared `0.29.4-3` catalog entry stays in `testing` until the publication workflow has tested and pushed its image. Run that workflow manually after merging, or wait for its weekly run. Once published, advanced direct installation from the package directory is:
+   ```text
+   https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/CloudronVersions.json
+   ```
+
+3. Select **Headscale**, choose the app address and access settings, then install it.
+4. Open **Configure** to sign in to the web UI with Cloudron. To register your first device, see [Add a machine](#add-a-machine).
+
+Cloudron reads published versions from this catalog. Updates follow your Cloudron app settings. See the [Cloudron community app guide](https://docs.cloudron.io/apps/#community-apps) for details.
+
+### Install a specific version with the CLI
+
+From a local copy of this repository, run the following with the Cloudron CLI logged in to your server:
 
 ```sh
 cloudron install --location headscale --image ghcr.io/jbjardine/headscale-cloudron-app:v0.29.8-1
@@ -121,6 +131,6 @@ npx --prefix tests/browser playwright install --with-deps chromium
 node tests/browser/smoke.cjs headscale-cloudron-app:check
 ```
 
-The gateway requires Go 1.26.6 or later; the Docker builder supplies it. Browser tests require Node 24 and Chromium. Tests use disposable local data and coordination servers and do not enroll in your real networks. In a managed cloud workspace, follow its Docker/proxy/CA instructions; the image accepts an optional BuildKit CA secret named `proxy_ca` for verified build downloads without including that CA in the final image.
+The gateway's minimum Go version is declared in [`gateway/go.mod`](gateway/go.mod); the Docker builder supplies the toolchain. Browser tests require Node 24 and Chromium. Tests use disposable local data and coordination servers and do not enroll in your real networks. In a managed cloud workspace, follow its Docker/proxy/CA instructions; the image accepts an optional BuildKit CA secret named `proxy_ca` for verified build downloads without including that CA in the final image.
 
 HTTP is exposed on `8080`; optional embedded DERP STUN uses `3478/udp` and is disabled in the default Headscale configuration. SQLite and configuration persist under `/app/data`. Existing custom Headscale policies and configuration are preserved; the narrowly scoped legacy generated-policy migrations retain their timestamped backups.
