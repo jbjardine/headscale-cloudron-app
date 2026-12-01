@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -287,6 +288,35 @@ def current_release_notes(version, versions):
     return "\n".join(lines) + "\n"
 
 
+def go_mod_tidy():
+    command = ["go", "mod", "tidy"]
+    for attempt in range(3):
+        result = subprocess.run(command, cwd=GATEWAY, stderr=subprocess.PIPE, text=True)
+        diagnostic = result.stderr
+        sys.stderr.write(diagnostic)
+        if result.returncode == 0:
+            return
+
+        # Retry the observed module-proxy HTTP/2 transport failure, never an
+        # integrity error, and keep the normal Go verification settings.
+        transport_error = any(
+            'https://proxy.golang.org/' in line
+            and 'stream error:' in line
+            and 'INTERNAL_ERROR; received from peer' in line
+            for line in diagnostic.splitlines()
+        )
+        integrity_error = any(
+            marker in diagnostic.lower()
+            for marker in ("checksum mismatch", "security error", "verifying module", "x509:")
+        )
+        if attempt == 2 or not transport_error or integrity_error:
+            result.check_returncode()
+
+        delay = 2 ** (attempt + 1)
+        print(f"Go module proxy transport error; retrying in {delay}s.", file=sys.stderr, flush=True)
+        time.sleep(delay)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
@@ -319,7 +349,7 @@ def main():
     if tailscale["version"] != current_tailscale:
         reasons.append(f"Update the official Tailscale gateway SDK to {tailscale['version']}.")
         subprocess.run(["go", "mod", "edit", f"-require=tailscale.com@v{tailscale['version']}", f"-go={tailscale['go_version']}"], cwd=GATEWAY, check=True)
-        subprocess.run(["go", "mod", "tidy"], cwd=GATEWAY, check=True)
+        go_mod_tidy()
         new_docker_text = re.sub(r"^FROM golang:\S+ AS gateway-build$", f"FROM golang:{tailscale['go_version']}-alpine AS gateway-build", new_docker_text, flags=re.MULTILINE)
 
     if headscale["version"] != current["headscale_version"]:
