@@ -4,7 +4,7 @@ Cloudron package for [Headscale](https://headscale.net/), with persistent SQLite
 
 [![Support](https://img.shields.io/badge/Support-Buy%20Me%20a%20Coffee-1f2937)](https://www.buymeacoffee.com/jbjardine)
 
-## Install on Cloudron
+## Install
 
 Requires Cloudron 9.1 or later. This is a community app, not an official Cloudron App Store package.
 
@@ -18,7 +18,7 @@ Requires Cloudron 9.1 or later. This is a community app, not an official Cloudro
 3. Select **Headscale**, choose the app address and access settings, then install it.
 4. Open **Configure** to sign in to the web UI with Cloudron. To register your first device, see [Add a machine](#add-a-machine).
 
-The catalog lists the published package versions. Updates follow your Cloudron app settings. See the [Cloudron community app guide](https://docs.cloudron.io/apps/#community-apps) for details.
+Cloudron reads published versions from this catalog. Updates follow your Cloudron app settings. See the [Cloudron community app guide](https://docs.cloudron.io/apps/#community-apps) for details.
 
 ### Install a specific version with the CLI
 
