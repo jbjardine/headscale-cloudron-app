@@ -2,8 +2,8 @@
   "id": "io.github.jbjardine.headscale-cloudron-app",
   "title": "Headscale",
   "author": "Headscale authors",
-  "description": "Headscale is an open source, self-hosted implementation of the Tailscale control server. This Cloudron package runs Headscale with SQLite storage, an optional embedded DERP STUN UDP port, and a bundled web UI protected by Cloudron proxy auth.",
-  "tagline": "Self-hosted Tailscale-compatible coordination server",
+  "description": "Run your own Tailscale control server on Cloudron with Headscale. Use the built-in web UI to manage users and devices and create enrollment keys. Cloudron sign-in protects the admin UI. The package stores its data in SQLite and includes an optional DERP relay.",
+  "tagline": "Self-hosted Tailscale control server with a web UI",
   "manifestVersion": 2,
   "version": "0.29.8-1",
   "upstreamVersion": "0.29.8",
@@ -20,7 +20,8 @@
     "networking"
   ],
   "mediaLinks": [
-    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/icon.png"
+    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/devices.png",
+    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/enrollment-keys.png"
   ],
   "minBoxVersion": "9.1.0",
   "packagerName": "jbjardine",
