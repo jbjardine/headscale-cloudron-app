@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.27.3-alpine AS gateway-build
+FROM golang:1.27.4-alpine AS gateway-build
 WORKDIR /src
 COPY gateway/go.mod gateway/go.sum ./
 RUN --mount=type=secret,id=proxy_ca --mount=type=cache,target=/go/pkg/mod \
