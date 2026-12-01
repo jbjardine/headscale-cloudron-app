@@ -1,8 +1,10 @@
-# Headscale Cloudron App
+# Headscale for Cloudron
 
-Cloudron package for [Headscale](https://headscale.net/), with persistent SQLite storage, a web UI protected by Cloudron login, public GHCR images and tested weekly upstream updates.
+Run your own Tailscale control server on Cloudron. The built-in web UI lets you manage users and devices and create enrollment keys. Sign in with Cloudron to administer your network.
 
-[![Support](https://img.shields.io/badge/Support-Buy%20Me%20a%20Coffee-1f2937)](https://www.buymeacoffee.com/jbjardine)
+[Install](#install) · [Screenshots](#screenshots) · [Cloudron Community Apps](https://ca.cloudron.io/app/io.github.jbjardine.headscale-cloudron-app) · [Releases](https://github.com/jbjardine/headscale-cloudron-app/releases)
+
+![Headscale Devices screen showing test machines grouped by user, with search, filters and an Add a machine button](docs/screenshots/devices.png)
 
 ## Install
 
@@ -27,6 +29,14 @@ From a local copy of this repository, run the following with the Cloudron CLI lo
 ```sh
 cloudron install --location headscale --image ghcr.io/jbjardine/headscale-cloudron-app:v0.29.8-1
 ```
+
+## Screenshots
+
+The Devices view above shows how to find machines and group them by user. In **Enrollment keys**, choose who the key is for, how it can be used and when enrollment closes.
+
+![Headscale Enrollment keys screen showing a single-use key form and test key history without secrets](docs/screenshots/enrollment-keys.png)
+
+Both screenshots show the packaged UI with disposable test data.
 
 ## Administration UI
 
@@ -134,3 +144,7 @@ node tests/browser/smoke.cjs headscale-cloudron-app:check
 The gateway's minimum Go version is declared in [`gateway/go.mod`](gateway/go.mod); the Docker builder supplies the toolchain. Browser tests require Node 24 and Chromium. Tests use disposable local data and coordination servers and do not enroll in your real networks. In a managed cloud workspace, follow its Docker/proxy/CA instructions; the image accepts an optional BuildKit CA secret named `proxy_ca` for verified build downloads without including that CA in the final image.
 
 HTTP is exposed on `8080`; optional embedded DERP STUN uses `3478/udp` and is disabled in the default Headscale configuration. SQLite and configuration persist under `/app/data`. Existing custom Headscale policies and configuration are preserved; the narrowly scoped legacy generated-policy migrations retain their timestamped backups.
+
+## Support
+
+[![Support](https://img.shields.io/badge/Support-Buy%20Me%20a%20Coffee-1f2937)](https://www.buymeacoffee.com/jbjardine)
