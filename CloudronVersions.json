@@ -55,9 +55,9 @@
         "changelog": "- Add an optional separate Cloudron administration console with native VPN protection. Keep device coordination and enrollment accessible on the Headscale address.",
         "dockerImage": "ghcr.io/jbjardine/headscale-cloudron-app:v0.29.8-3"
       },
-      "creationDate": "Wed, 02 Dec 2026 15:30:11 GMT",
-      "ts": "Wed, 02 Dec 2026 15:30:11 GMT",
-      "publishState": "testing"
+      "creationDate": "Wed, 02 Dec 2026 00:00:00 GMT",
+      "ts": "Wed, 02 Dec 2026 00:00:00 GMT",
+      "publishState": "published"
     },
     "0.29.8-2": {
       "manifest": {
