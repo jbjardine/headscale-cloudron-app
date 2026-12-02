@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Enrollment keys · Headscale</title>
+  <title>Connect a device · Headscale</title><link rel="icon" href="/web/headscale-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/web/package-ui.css">
   <script src="/web/config.js"></script>
   <script src="/web/package-ui.js" defer></script>
@@ -10,11 +10,44 @@
 </head>
 <body class="pkg-shell">
   <aside class="pkg-sidebar"><a class="pkg-brand" href="/web/">Headscale</a><nav aria-label="Main navigation">
-    <a href="/web/">Users</a><a href="/web/devices.html">Devices</a><a href="/web/keys.html" aria-current="page">Enrollment keys</a><a href="/web/gateway.html">Tailscale gateway</a><a href="/web/settings.html">Settings</a>
+    <a href="/web/">Users</a><a href="/web/devices.html">Devices</a><a href="/web/keys.html" aria-current="page">Connect a device</a><a href="/web/gateway.html">Tailscale gateway</a><a href="/web/settings.html">Settings</a>
   </nav></aside>
   <main class="pkg-main">
-    <h1>Enrollment keys</h1>
+    <h1>Connect a device</h1>
+    <p class="pkg-muted">Add a phone or computer to your private network.</p>
     <div id="message" role="status" aria-live="polite" hidden></div>
+    <section class="pkg-card pkg-connect" aria-labelledby="connect-title">
+      <h2 id="connect-title">What are you connecting?</h2>
+      <label for="connect-platform">Device</label>
+      <select id="connect-platform">
+        <option value="">Choose a device</option>
+        <option value="ios">iPhone or iPad</option>
+        <option value="android">Android phone or tablet</option>
+        <option value="macos">Mac</option>
+        <option value="windows">Windows PC</option>
+        <option value="linux">Linux computer</option>
+      </select>
+      <ol id="connect-steps" class="pkg-connect-steps" hidden>
+        <li><h3>Install Tailscale</h3><p>Open the app on the device you want to connect.</p><a class="pkg-inline-link" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Get Tailscale</a></li>
+        <li><h3 id="connect-action">Enter the server address</h3><p id="connect-instructions"></p>
+          <div id="connect-address-row" class="pkg-connect-copy" hidden>
+            <label for="connect-address">Server address</label><output id="connect-address"></output>
+            <button type="button" class="pkg-button" id="copy-connect-address">Copy address</button>
+          </div>
+          <div id="connect-command-row" hidden>
+            <pre id="connect-command" class="pkg-command"></pre>
+            <button type="button" class="pkg-button" id="copy-connect-command">Copy command</button>
+          </div>
+          <p id="connect-preview-note" class="pkg-field-help" hidden>This demo address works on this computer only. Use your real Headscale address on another device.</p>
+          <a id="connect-help" class="pkg-inline-link" target="_blank" rel="noopener noreferrer">Show Tailscale’s steps</a>
+        </li>
+        <li><h3>Sign in and confirm</h3><p>Open the link Tailscale gives you. If your administrator set up Cloudron sign-in, sign in and choose <strong>Confirm registration</strong>. Return to Tailscale and check that it says <strong>Connected</strong>.</p>
+          <p class="pkg-field-help">If you are asked for approval or cannot sign in, contact the person who manages your Headscale network.</p></li>
+      </ol>
+    </section>
+    <details class="pkg-card pkg-advanced" id="key-options">
+      <summary>Advanced options <span class="pkg-muted">Enrollment keys</span></summary>
+      <p class="pkg-muted">Create a key for a server, an automated setup, or a device that cannot open a browser.</p>
       <section class="pkg-card" aria-labelledby="create-title">
         <h2 id="create-title">New key</h2>
         <form id="key-form">
@@ -23,7 +56,7 @@
           <label for="purpose">Key type</label><select id="purpose"><option value="machine">Single use</option><option value="cloud">Temporary machines</option><option value="automation">Reusable</option></select>
           <label for="lifetime">Enrollment period</label><select id="lifetime"><option value="24">24 hours</option><option value="168" selected>7 days</option><option value="720">30 days</option><option value="2160">90 days</option></select>
           <p class="pkg-field-help">Key expiry does not disconnect registered machines.</p>
-          <details><summary>Advanced options</summary>
+          <details><summary>Key flags and tags</summary>
             <label class="pkg-check"><input id="reusable" type="checkbox">Reusable</label>
             <label class="pkg-check"><input id="ephemeral" type="checkbox">Temporary machines</label>
             <label for="tags">Headscale tags (optional)</label><input id="tags" placeholder="tag:ci, tag:development"><p class="pkg-field-help">Tags must be allowed by your existing Headscale policy.</p>
@@ -34,6 +67,7 @@
     <section class="pkg-card" aria-labelledby="list-title"><h2 id="list-title">Keys for this user</h2>
       <div id="key-list" aria-live="polite">Choose a user to view their keys.</div>
     </section>
+    </details>
   </main>
 </body>
 </html>

@@ -135,13 +135,17 @@ mkdir -p /app/data /run/headscale "${CADDY_DATA_DIR}" "${CADDY_CONFIG_DIR}" "${U
 
 if [ ! -f "${ACL_PATH}" ]; then
   write_default_acl
-elif is_generated_empty_acl; then
+elif [ ! -f "${ACL_PATH}.managed" ] && is_generated_empty_acl; then
   cp "${ACL_PATH}" "${ACL_PATH}.deny-all-default-$(date -u +%Y%m%d%H%M%S)"
   write_default_acl
-elif is_generated_allow_all_acl; then
+elif [ ! -f "${ACL_PATH}.managed" ] && is_generated_allow_all_acl; then
   cp "${ACL_PATH}" "${ACL_PATH}.allow-all-default-$(date -u +%Y%m%d%H%M%S)"
   write_default_acl
 fi
+
+# A full app restart starts a new Headscale process from the current file.
+# Clear only here; a proxy-only restart must report an interrupted operation.
+rm -f "${ACL_PATH}.pending"
 
 if [ ! -f "${DB_PATH}" ]; then
   touch "${DB_PATH}"

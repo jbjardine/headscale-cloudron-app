@@ -1,9 +1,29 @@
-(function () {
+window.HeadscalePackage.register("keys", function (ui, page) {
   "use strict";
-  var ui = window.HeadscalePackage;
-  var $ = function (id) { return document.getElementById(id); };
+  var $ = page.id;
   var loadingVersion = 0;
   var userLoadingVersion = 0;
+  var keyOptionsReady;
+  var devices = {
+    ios: {instructions: "Tap your profile icon in Tailscale, then Log in or your current account. Tap ⋯ and choose Use a custom coordination server. Paste the address below and tap Log in."},
+    android: {instructions: "Tap your profile icon in Tailscale, then Log in or your current account. Tap ⋮ and choose Use an alternate server. Paste the address below and tap Log in."},
+    macos: {instructions: "Open the Terminal app on this Mac, paste the command below, then press Return.", command: "/Applications/Tailscale.app/Contents/MacOS/Tailscale"},
+    windows: {instructions: "Open PowerShell on this PC, paste the command below, then press Enter.", command: "tailscale"},
+    linux: {instructions: "Open a terminal on this computer, paste the command below, then press Enter.", command: "sudo tailscale"}
+  };
+
+  function showInstructions() {
+    var platform = $("connect-platform").value;
+    var device = devices[platform];
+    $("connect-steps").hidden = !device;
+    if (!device) return;
+    $("connect-action").textContent = device.command ? "Run the connection command" : "Enter the server address";
+    $("connect-instructions").textContent = device.instructions;
+    $("connect-address-row").hidden = Boolean(device.command);
+    $("connect-command-row").hidden = !device.command;
+    $("connect-command").textContent = device.command ? device.command + " login --login-server=" + location.origin : "";
+    $("connect-help").href = "https://tailscale.com/docs/how-to/set-up-custom-coordination-server?tab=" + platform;
+  }
 
   function message(text, error) {
     $("message").textContent = text;
@@ -72,5 +92,18 @@
     } catch (error) { message(error.message, true); }
     finally { $("create-key").disabled = !$("user").value; }
   });
-  loadUsers(new URLSearchParams(window.location.search).get("user")).catch(function (error) { message(error.message, true); });
-})();
+  $("connect-address").textContent = location.origin;
+  $("connect-preview-note").hidden = !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  $("connect-platform").addEventListener("change", showInstructions);
+  $("copy-connect-address").addEventListener("click", function () { ui.copy($("connect-address").textContent, this); });
+  $("copy-connect-command").addEventListener("click", function () { ui.copy($("connect-command").textContent, this); });
+  showInstructions();
+
+  var selected = page.url.searchParams.get("user");
+  function loadKeyOptions() {
+    if (!keyOptionsReady) keyOptionsReady = loadUsers(selected).catch(function (error) { keyOptionsReady = null;message(error.message, true); });
+    return keyOptionsReady;
+  }
+  $("key-options").addEventListener("toggle", function () { if (this.open) loadKeyOptions(); });
+  if (selected) { $("key-options").open = true;return loadKeyOptions(); }
+});

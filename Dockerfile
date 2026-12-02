@@ -2,12 +2,14 @@
 FROM golang:1.27.4-alpine AS gateway-build
 WORKDIR /src
 COPY gateway/go.mod gateway/go.sum ./
+COPY policy_hujson.go /tmp/policy_hujson.go
 RUN --mount=type=secret,id=proxy_ca --mount=type=cache,target=/go/pkg/mod \
     if [ -f /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca; fi; \
     go mod download
 RUN --mount=type=bind,source=gateway,target=/src,readonly --mount=type=secret,id=proxy_ca --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     if [ -f /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca; fi; \
-    CGO_ENABLED=0 go build -trimpath -o /out/headscale-gateway .
+    CGO_ENABLED=0 go build -trimpath -o /out/headscale-gateway . && \
+    CGO_ENABLED=0 go build -trimpath -o /out/headscale-hujson /tmp/policy_hujson.go
 
 FROM alpine:3.24
 
@@ -49,8 +51,9 @@ RUN for f in /app/code/ui/web/*.html; do \
       fi; \
     done
 
-COPY Caddyfile supervisord.conf ui-api-proxy.py gateway_settings.py CloudronManifest.json derp_config.py ui-init.sh caddy-start.sh start.sh /app/code/
+COPY Caddyfile supervisord.conf ui-api-proxy.py gateway_settings.py policy_settings.py CloudronManifest.json derp_config.py ui-init.sh caddy-start.sh start.sh /app/code/
 COPY --from=gateway-build /out/headscale-gateway /usr/local/bin/headscale-gateway
+COPY --from=gateway-build /out/headscale-hujson /usr/local/bin/headscale-hujson
 COPY gateway/TAILSCALE-LICENSE /app/code/licenses/TAILSCALE-LICENSE
 RUN sed -i 's/\r$//' /app/code/start.sh /app/code/ui-init.sh /app/code/ui-api-proxy.py /app/code/caddy-start.sh \
     && chmod -R a+rX /app/code \

@@ -1,10 +1,10 @@
 # Headscale for Cloudron
 
-Run your own Tailscale control server on Cloudron. The built-in web UI lets you manage users and devices and create enrollment keys. Sign in with Cloudron to administer your network.
+Run your own Headscale coordination server on Cloudron. The web console guides device setup and lets you manage users, network access, Tailscale SSH and routes. Cloudron sign-in protects the console. With optional OIDC enrollment configured in Headscale, permitted users can join from their browser. Servers and automated setups can use enrollment keys.
 
 [Install](#install) · [Screenshots](#screenshots) · [Cloudron Community Apps](https://ca.cloudron.io/app/io.github.jbjardine.headscale-cloudron-app) · [Releases](https://github.com/jbjardine/headscale-cloudron-app/releases)
 
-![Headscale Devices screen showing test machines grouped by user, with search, filters and an Add a machine button](docs/screenshots/devices.png)
+![Headscale Devices screen showing test machines grouped by user, with search, filters and a Connect a device button](docs/screenshots/devices.png)
 
 ## Install
 
@@ -22,31 +22,45 @@ Requires Cloudron 9.1 or later. This is a community app, not an official Cloudro
 
 Cloudron reads published versions from this catalog. Updates follow your Cloudron app settings. See the [Cloudron community app guide](https://docs.cloudron.io/apps/#community-apps) for details.
 
-### Install a specific version with the CLI
+### Install with the CLI
 
-From a local copy of this repository, run the following with the Cloudron CLI logged in to your server:
+With the Cloudron CLI logged in to your server, install from the same catalog:
 
 ```sh
-cloudron install --location headscale --image ghcr.io/jbjardine/headscale-cloudron-app:v0.29.8-1
+cloudron install --location headscale --versions-url https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/CloudronVersions.json
 ```
 
 ## Screenshots
 
-The Devices view above shows how to find machines and group them by user. In **Enrollment keys**, choose who the key is for, how it can be used and when enrollment closes.
+The Devices view above shows how to find machines and group them by user. **Connect a device** shows the instructions for the chosen phone or computer.
 
-![Headscale Enrollment keys screen showing a single-use key form and test key history without secrets](docs/screenshots/enrollment-keys.png)
+![Connect a device guide showing a phone setup, its server address and the browser confirmation step](docs/screenshots/connect-device.png)
 
-Both screenshots show the packaged UI with disposable test data.
+![SSH access form with a group, its own devices and regular system accounts selected](docs/screenshots/ssh-access.png)
+
+These screenshots show the packaged UI with disposable test data.
 
 ## Administration UI
 
-Users, Devices, Enrollment keys, Tailscale gateway and Settings share one navigation, layout and saved theme. Devices are grouped by user by default; search, user filtering, sorting and persistent group folding are available. Open a user to see their machines and recent active keys; key history stays on the dedicated Enrollment keys page. Complete secrets are never shown in list rows. Settings tests the server connection without asking for a browser-side API key.
+Users, Devices, Connect a device, Access policy, Tailscale gateway and Settings share one navigation, layout and saved theme. Devices are grouped by user by default; search, user filtering, sorting and persistent group folding are available. Open a user to see their machines and recent active keys. Full key history is under **Advanced options** on the device connection page. Complete secrets appear only when a key is created. Settings tests the server connection without asking for a browser-side API key.
+
+Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode is available in the navigation. Leaving an unsaved policy draft prompts for confirmation.
+
+Open **Access policy** to manage local groups, grants, ACLs and Tailscale SSH rules. Choose who can connect, which devices they can reach and the service or system account to allow. Policy selectors and legacy ACL creation are available under **Advanced options**. Review the draft before applying it. The editor uses the active policy file and keeps an exact copy of the previous version for restoration. Applying or restoring a policy briefly restarts Headscale. The preview also shows formatting and comment changes from saving the file as JSON. If you are switching from the default allow-all policy to explicit rules, include the management flows you rely on.
+
+Use the **Routes** section to approve or withdraw advertised subnet routes and exit nodes. Route approvals take effect separately from policy drafts, and the policy controls which devices may use an approved route. Settings outside the editor, including automatic route approvals, are preserved.
 
 Tagged machines have their own group. In Headscale 0.29, assigning tags removes user ownership permanently; the tags dialog states this before saving.
 
 ## Add a machine
 
-Open **Enrollment keys**, select or create a Headscale user, then choose a registration type. Copy the complete key from the creation dialog and run its connection command on the machine. The **Users** page links directly to enrollment for the selected user.
+Open **Connect a device** and select the device you want to add. The guide shows how to enter your Headscale server address or copy a desktop command. When your administrator has configured OIDC, complete sign-in and confirm the registration in your browser.
+
+Cloudron sign-in protects the administration UI. Configure Headscale device sign-in separately if you want to use OIDC for registration. Cloudron groups can filter who may enroll via OIDC. Local Headscale groups and rules control network access after enrollment. See the [Headscale OIDC guide](https://headscale.net/stable/ref/oidc/).
+
+For device sign-in with Cloudron, configure a [separate Cloudron OIDC client](https://docs.cloudron.io/user-directory/#openid-connect) and register the Headscale app’s `/oidc/callback` URL. Use a dedicated Cloudron group to decide who may enroll. Configure network access for the enrolled devices in Headscale.
+
+For servers and automated setup, open **Advanced options** on the same page. Select or create a Headscale user, then choose a registration type. Copy the complete key from the creation dialog and run its connection command on the machine. The **Users** page can open this form directly for the selected user.
 
 Headscale returns the full key **only when it is created**. The key list contains metadata and a public identifier, so an old key's secret cannot be recovered. Create a replacement and expire the old key if its secret was lost.
 
@@ -139,6 +153,7 @@ python3 scripts/smoke_image.py --check-tsnet --check-derp --go-binary "$PWD/scri
 npm ci --prefix tests/browser
 npx --prefix tests/browser playwright install --with-deps chromium
 node tests/browser/smoke.cjs headscale-cloudron-app:check
+node tests/browser/policy-smoke.cjs headscale-cloudron-app:check
 ```
 
 The gateway's minimum Go version is declared in [`gateway/go.mod`](gateway/go.mod); the Docker builder supplies the toolchain. Browser tests require Node 24 and Chromium. Tests use disposable local data and coordination servers and do not enroll in your real networks. In a managed cloud workspace, follow its Docker/proxy/CA instructions; the image accepts an optional BuildKit CA secret named `proxy_ca` for verified build downloads without including that CA in the final image.

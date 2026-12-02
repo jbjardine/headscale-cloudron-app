@@ -1,6 +1,6 @@
-(function () {
+window.HeadscalePackage.register("devices", function (ui, page) {
   "use strict";
-  var ui = window.HeadscalePackage, $ = function (id) { return document.getElementById(id); };
+  var $ = page.id;
   var nodes = [], users = [], expanded = new Set(), loading = 0;
   var grouped = ui.stored("headscale-package-group-devices", "true") !== "false", collapsed;
   try { collapsed = new Set(JSON.parse(ui.stored("headscale-package-collapsed-users", "[]"))); } catch (_) { collapsed = new Set(); }
@@ -85,7 +85,7 @@
     var version = ++loading;$("refresh-devices").disabled = true;
     try {
       var data = await Promise.all([ui.api("/api/v1/node"), ui.api("/api/v1/user")]);if (version !== loading) return;nodes = data[0].nodes || [];users = data[1].users || [];
-      var previous = $("device-user").value || new URLSearchParams(location.search).get("user") || "";
+      var previous = $("device-user").value || page.url.searchParams.get("user") || "";
       $("device-user").replaceChildren(new Option("All users", ""));$("register-user").replaceChildren();
       users.forEach(function (user) { $("device-user").appendChild(new Option(ui.userName(user), String(user.id))); });
       var manualUsers = users.filter(manualUser);
@@ -101,7 +101,7 @@
   $("device-user").addEventListener("change", function () {
     var url = new URL(location.href);
     if (this.value) url.searchParams.set("user", this.value);else url.searchParams.delete("user");
-    history.replaceState(null, "", url);render();
+    page.replaceUrl(url);render();
   });
   $("group-users").addEventListener("click", function () { grouped = !grouped;ui.remember("headscale-package-group-devices", String(grouped));render(); });$("refresh-devices").addEventListener("click", load);
   $("register-device").addEventListener("submit", async function (event) {
@@ -113,5 +113,5 @@
     }
     catch (error) { ui.message(error.message, true); }
     finally { $("register-submit").disabled = !users.some(manualUser); }
-  });load();
-})();
+  });return load();
+});

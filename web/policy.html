@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Access policy · Headscale</title><link rel="icon" href="/web/headscale-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/web/package-ui.css">
+  <script src="/web/config.js"></script><script src="/web/package-ui.js" defer></script><script src="/web/policy.js" defer></script>
+</head><body class="pkg-shell">
+  <aside class="pkg-sidebar"></aside><main class="pkg-main">
+    <h1>Access policy</h1>
+    <p class="pkg-muted">Define network access, Tailscale SSH and route approvals.</p>
+    <div id="message" role="status" aria-live="polite" hidden></div>
+    <section class="pkg-card pkg-policy-summary" aria-labelledby="policy-state-title">
+      <h2 id="policy-state-title">Policy status</h2>
+      <p id="policy-state" aria-live="polite">Loading policy…</p>
+      <p id="allow-all-warning" class="pkg-note" hidden>Headscale currently allows all devices to communicate by default. Adding the first access rule replaces that default with the access defined by the policy. Check administration and recovery access before applying.</p>
+      <div class="pkg-actions"><button id="preview-policy" class="pkg-button pkg-primary" type="button" disabled>Preview changes</button><button id="refresh-policy" class="pkg-button" type="button">Reload policy</button><button id="restore-policy" class="pkg-button" type="button" disabled>Restore previous version</button></div>
+    </section>
+    <nav class="pkg-policy-nav" aria-label="Policy sections"><a href="#access">Access</a><a href="#ssh">Tailscale SSH</a><a href="#routes">Routes</a></nav>
+    <section id="access" class="pkg-card" aria-labelledby="access-title">
+      <h2 id="access-title">Access</h2>
+      <p class="pkg-muted">Choose local groups, sources, destinations and permitted protocols. Groups here are independent of OIDC admission groups.</p>
+      <div class="pkg-section-heading"><h3>Local groups</h3><button id="add-group" class="pkg-button" type="button" disabled>Add group</button></div>
+      <div id="groups"><p class="pkg-empty">Loading groups…</p></div>
+      <div class="pkg-section-heading"><h3>Access rules</h3><div class="pkg-actions"><button id="add-grant" class="pkg-button" type="button" disabled>Allow access</button></div></div>
+      <details class="pkg-policy-advanced"><summary>Advanced options <span class="pkg-muted">Legacy ACL</span></summary><button id="add-acl" class="pkg-button" type="button" disabled>Add ACL</button></details>
+      <p class="pkg-field-help">Grants and ACLs both contribute to access. Deleting the last rule leaves an explicit empty section, which denies access rather than restoring the default.</p>
+      <div id="access-rules"><p class="pkg-empty">Loading rules…</p></div>
+    </section>
+    <section id="ssh" class="pkg-card" aria-labelledby="ssh-title">
+      <div class="pkg-section-heading"><h2 id="ssh-title">Tailscale SSH</h2><button id="add-ssh" class="pkg-button" type="button" disabled>Allow SSH access</button></div>
+      <p class="pkg-muted">Choose who can connect, the destination and system accounts. Network access must also allow the connection.</p>
+      <div id="ssh-rules"><p class="pkg-empty">Loading rules…</p></div>
+    </section>
+    <section id="routes" class="pkg-card" aria-labelledby="routes-title">
+      <div class="pkg-section-heading"><h2 id="routes-title">Routes</h2><button id="refresh-routes" class="pkg-button" type="button">Reload routes</button></div>
+      <p class="pkg-muted">Machines announce routes; administrators approve them here. Approval alone does not grant permission to use a route: configure that separately in Access. Changes to routes are applied immediately, independently of the policy draft.</p>
+      <div id="routes-list"><p class="pkg-empty">Loading routes…</p></div>
+    </section>
+    <section id="policy-preview" class="pkg-card" aria-labelledby="preview-title" hidden>
+      <h2 id="preview-title">Review policy changes</h2>
+      <p id="preview-warning" class="pkg-note" hidden></p>
+      <p id="wide-rule-warning" class="pkg-notice pkg-error" role="status" hidden></p>
+      <h3>Added and removed entries</h3><p class="pkg-field-help">A changed entry appears once as removed and once as added. This lists policy entries, not a complete calculation of effective access.</p>
+      <div id="change-summary"></div>
+      <p class="pkg-field-help">Saving rewrites the policy as JSON. The previous version retains its original formatting and comments.</p>
+      <details><summary>Server diff</summary><pre id="policy-diff" class="pkg-command"></pre></details>
+      <div class="pkg-actions"><button id="apply-policy" class="pkg-button pkg-primary" type="button">Confirm and apply</button></div>
+    </section>
+  </main>
+</body></html>

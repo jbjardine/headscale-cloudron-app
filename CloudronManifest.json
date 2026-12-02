@@ -2,10 +2,10 @@
   "id": "io.github.jbjardine.headscale-cloudron-app",
   "title": "Headscale",
   "author": "Headscale authors",
-  "description": "Run your own Tailscale control server on Cloudron with Headscale. Use the built-in web UI to manage users and devices and create enrollment keys. Cloudron sign-in protects the admin UI. The package stores its data in SQLite and includes an optional DERP relay.",
+  "description": "Run Headscale, a self-hosted Tailscale coordination server, on Cloudron. Connect devices with a guided setup, optional OIDC sign-in or enrollment keys. Manage groups, network and SSH rules, and route approvals from the web console. Cloudron sign-in protects administration. Includes an optional DERP relay and a Tailscale gateway for selected services.",
   "tagline": "Self-hosted Tailscale control server with a web UI",
   "manifestVersion": 2,
-  "version": "0.29.8-1",
+  "version": "0.29.8-2",
   "upstreamVersion": "0.29.8",
   "website": "https://headscale.net/",
   "contactEmail": "jbjardine@users.noreply.github.com",
@@ -21,12 +21,13 @@
   ],
   "mediaLinks": [
     "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/devices.png",
-    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/enrollment-keys.png"
+    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/connect-device.png",
+    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/ssh-access.png"
   ],
   "minBoxVersion": "9.1.0",
   "packagerName": "jbjardine",
   "packagerUrl": "https://github.com/jbjardine/headscale-cloudron-app",
-  "postInstallMessage": "Headscale is ready. Open Configure for the Cloudron-protected UI. Use Enrollment keys to add a machine and copy its key immediately. The optional Tailscale gateway is disabled until configured; choose services and limits before enabling it. DERP is optional and disabled by default.",
+  "postInstallMessage": "Headscale is ready. Open Configure for the Cloudron-protected console. Use Connect a device for guided setup. When OIDC is configured in Headscale, users can sign in and confirm enrollment in their browser. Enrollment keys are under Advanced options. The optional gateway and DERP are disabled by default.",
   "addons": {
     "localstorage": {
       "sqlite": {

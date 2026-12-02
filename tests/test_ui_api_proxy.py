@@ -4,7 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
-from unittest.mock import mock_open, patch
+from unittest.mock import Mock, mock_open, patch
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -96,6 +96,44 @@ class ProxyTests(unittest.TestCase):
             response = error
         with response:
             return response.status, json.load(response), response.headers
+
+    def test_package_policy_http_dispatch_and_same_origin(self):
+        manager = Mock()
+        manager.public.return_value = {"document": {}, "revision": "abc", "rollbackAvailable": False,
+                                       "implicitAllowAll": True}
+        manager.preview.return_value = {"diff": "--- current\n+++ candidate\n", "implicitAllowAllBefore": True,
+                                        "implicitAllowAllAfter": False}
+        manager.save.side_effect = proxy.SettingsError(409, "Policy changed; refresh before applying")
+        self.server.policy = manager
+        candidate = {"revision": "abc", "document": {"grants": []}}
+        status, result, headers = self.request("/api/v1/package/policy")
+        self.assertEqual((status, result["revision"], headers["Cache-Control"]), (200, "abc", "no-store"))
+        self.assertEqual(self.request("/api/v1/package/policy/preview", candidate, method="POST")[0], 200)
+        manager.preview.assert_called_once_with(candidate)
+        self.assertEqual(self.request("/api/v1/package/policy", candidate, method="PUT")[0], 409)
+        self.assertEqual(self.request("/api/v1/package/policy/restore", {"revision": "abc"},
+                                      {"Origin": "https://other.example"}, "POST")[0], 403)
+        manager.restore.assert_not_called()
+        self.assertEqual(self.request("/api/v1/package/policy/preview", method="GET")[0], 405)
+
+    def test_package_policy_refuses_unsafe_numbers_before_dispatch(self):
+        manager = Mock()
+        self.server.policy = manager
+        payload = {"revision": "abc", "document": {"grants": [{"app": {"v": 9007199254740992}}]}}
+        status, response, _ = self.request("/api/v1/package/policy", payload, method="PUT")
+        self.assertEqual(status, 400)
+        self.assertIn("precision loss", response["message"])
+        manager.save.assert_not_called()
+
+    def test_package_routes_http_dispatch(self):
+        manager = Mock()
+        manager.public.return_value = {"nodes": [{"id": "1", "revision": "r"}]}
+        manager.save.return_value = {"nodes": []}
+        self.server.routes = manager
+        self.assertEqual(self.request("/api/v1/package/routes")[1]["nodes"][0]["id"], "1")
+        update = {"nodeId": "1", "revision": "r", "approvedRoutes": []}
+        self.assertEqual(self.request("/api/v1/package/routes", update, method="PUT")[0], 200)
+        manager.save.assert_called_once_with(update)
 
     def test_legacy_expire_really_expires_the_matching_key(self):
         status, data, headers = self.request("/api/v1/preauthkey/expire", {"user": "1", "key": "public-prefix-7"})

@@ -1,0 +1,439 @@
+window.HeadscalePackage.register("policy", function (ui, page) {
+  "use strict";
+  var $ = page.id;
+  var state = {base: null, draft: null, revision: null, rollback: false, implicit: false, users: [], nodes: [], routes: [], conflict: false, preview: null, busy: false};
+  var clone = function (value) { return JSON.parse(JSON.stringify(value)); };
+  var same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
+  var own = function (obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); };
+  var list = function (value) { return Array.isArray(value) ? value : []; };
+  var readable = function (value) { return Array.isArray(value) ? value.join(", ") || "None" : value == null ? "Not specified" : typeof value === "object" ? JSON.stringify(value) : String(value); };
+  function button(label, fn, danger) { var b = ui.element("button", "pkg-button" + (danger ? " pkg-danger" : ""), label);b.type = "button";b.addEventListener("click", fn);return b; }
+  function fact(parent, label, value) { var p = ui.element("p");p.append(ui.element("strong", "", label + ": "), document.createTextNode(readable(value)));parent.appendChild(p); }
+  function hasDraft() { return state.draft !== null && !same(state.base, state.draft); }
+  function sectionOK(key, kind) {
+    if (!own(state.draft || {}, key)) return true;
+    var value = state.draft[key];return kind === "object" ? Boolean(value && typeof value === "object" && !Array.isArray(value)) : Array.isArray(value);
+  }
+  function policyControls() {
+    var ready = state.draft !== null && !state.busy && !state.conflict;
+    [["add-group", "groups", "object"], ["add-grant", "grants", "array"], ["add-acl", "acls", "array"], ["add-ssh", "ssh", "array"]].forEach(function (entry) { $(entry[0]).disabled = !ready || !sectionOK(entry[1], entry[2]); });
+    page.root.querySelectorAll("[data-policy-edit]").forEach(function (control) { control.disabled = !ready; });
+    $("preview-policy").disabled = !ready || !hasDraft();$("restore-policy").disabled = !ready || !state.rollback;
+    $("refresh-policy").disabled = state.busy;
+    $("policy-state").textContent = state.conflict ? "The policy changed on the server. Your draft is retained; reload before making further changes." : state.draft === null ? (state.busy ? "Loading policy…" : "Policy unavailable.") : hasDraft() ? "Unapplied changes in this browser. Preview them before applying." : "Showing the saved policy. No changes pending.";
+    $("allow-all-warning").hidden = !state.implicit;
+  }
+  function changed() { state.preview = null;$("policy-preview").hidden = true;renderPolicy(); }
+  function failure(error, context) {
+    if (error.status === 409) { state.conflict = true;state.preview = null;$("policy-preview").hidden = true;policyControls();ui.message("The active policy changed since this draft was loaded. Reload it before applying; your current draft has not been applied.", true); }
+    else ui.message((context ? context + ": " : "") + error.message, true);
+  }
+  function snapshot(data) {
+    if (!data || !data.document || typeof data.document !== "object" || Array.isArray(data.document) || data.revision == null) throw new Error("The server returned an invalid policy snapshot.");
+    state.base = clone(data.document);state.draft = clone(data.document);state.revision = data.revision;
+    state.rollback = Boolean(data.rollbackAvailable);state.implicit = Boolean(data.implicitAllowAll);state.conflict = false;state.preview = null;$("policy-preview").hidden = true;renderPolicy();
+  }
+  async function loadPolicy() {
+    state.busy = true;policyControls();
+    try { snapshot(await ui.api("/api/v1/package/policy"));ui.message(""); }
+    catch (error) { failure(error, "Policy could not be loaded"); }
+    finally { state.busy = false;policyControls(); }
+  }
+  function modal(title, description, submitText, build, onSubmit, dangerous, pendingText) {
+    var dialog = ui.element("dialog", "pkg-dialog"), form = ui.element("form"), heading = ui.element("h2", "", title);
+    heading.id = "policy-dialog-title";dialog.setAttribute("aria-labelledby", heading.id);form.appendChild(heading);
+    if (description) form.appendChild(ui.element("p", "pkg-muted", description));
+    var body = ui.element("div");form.appendChild(body);var values = build ? build(body) : null;
+    var error = ui.element("p", "pkg-notice pkg-error");error.hidden = true;error.setAttribute("role", "alert");form.appendChild(error);
+    var pending = ui.element("p", "pkg-note", pendingText || "");pending.hidden = true;pending.setAttribute("role", "status");form.appendChild(pending);var inFlight = false;
+    dialog.addEventListener("cancel", function (event) { if (inFlight) event.preventDefault(); });
+    var actions = ui.element("div", "pkg-actions pkg-dialog-footer"), cancel = button("Cancel", function () { dialog.close(); });
+    var submit = ui.element("button", "pkg-button " + (dangerous ? "pkg-danger" : "pkg-primary"), submitText);submit.type = "submit";actions.append(cancel, submit);form.appendChild(actions);
+    dialog.appendChild(form);document.body.appendChild(dialog);dialog.addEventListener("close", function () { dialog.remove(); }, {once: true});
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();submit.disabled = true;cancel.disabled = true;error.hidden = true;inFlight = true;pending.hidden = !pendingText;
+      try { await onSubmit(values);dialog.close(); }
+      catch (failure) { if (!failure.inField) { error.textContent = failure.message;error.hidden = false; } }
+      finally { inFlight = false;pending.hidden = true;submit.disabled = false;cancel.disabled = false; }
+    });
+    dialog.showModal();var first = form.querySelector("input:not([type=hidden]), select, textarea");(first || cancel).focus();return dialog;
+  }
+  function confirmAction(title, description, action, callback, dangerous, pendingText) { return modal(title, description, action, null, callback, dangerous, pendingText); }
+  function field(parent, label, name, value, options) {
+    options = options || {};var id = "policy-field-" + name, l = ui.element("label", "pkg-label", label), input = ui.element(options.multiline ? "textarea" : "input");
+    l.htmlFor = id;input.id = id;if (options.multiline) input.rows = options.rows || 3;else input.type = "text";
+    input.value = value || "";if (options.required) input.required = true;parent.append(l, input);
+    if (options.help) parent.appendChild(ui.element("p", "pkg-field-help", options.help));return input;
+  }
+  function selectField(parent, label, name, entries, value) {
+    var id = "policy-field-" + name, l = ui.element("label", "pkg-label", label), select = ui.element("select");l.htmlFor = id;select.id = id;
+    entries.forEach(function (entry) { select.appendChild(new Option(entry[0], entry[1])); });
+    if (value && !entries.some(function (entry) { return entry[1] === value; })) select.appendChild(new Option(value + " (existing)", value));
+    select.value = value || entries[0][1];parent.append(l, select);return select;
+  }
+  function userRef(user) {
+    var providerId = typeof user.providerId === "string" ? user.providerId : "";
+    if (providerId) return providerId.includes("@") ? providerId : providerId + "@";
+    if ((!user.provider || user.provider === "cli") && user.name) return user.name.includes("@") ? user.name : user.name + "@";
+    return "";
+  }
+  function usersOptions() {
+    return state.users.map(function (user) {
+      var ref = userRef(user), name = ui.userName(user);
+      if (state.users.some(function (other) { return other !== user && ui.userName(other) === name; })) name += " (" + user.name + ")";
+      return {label: name + (ref ? "" : " (identity unavailable)"), value: ref, disabled: !ref};
+    });
+  }
+  function sourceOptions(ssh) {
+    var options = usersOptions();Object.keys(sectionOK("groups", "object") ? (state.draft.groups || {}) : {}).forEach(function (name) { options.push({label: "Group: " + name.replace(/^group:/, ""), value: name}); });
+    return ssh ? options : options.concat(tagOptions());
+  }
+  function tags() {
+    var owners = (state.draft || {}).tagOwners;var all = owners && typeof owners === "object" && !Array.isArray(owners) ? Object.keys(owners) : [];
+    state.nodes.forEach(function (node) { all = all.concat(list(node.tags), list(node.validTags), list(node.forcedTags)); });
+    return Array.from(new Set(all.filter(function (tag) { return typeof tag === "string" && tag.startsWith("tag:"); })));
+  }
+  function tagOptions() { return tags().map(function (tag) { return {label: "Devices tagged " + tag.slice(4), value: tag}; }); }
+  function destinationOptions(ssh) {
+    var options = [{label: "Their own devices", value: "autogroup:self"}];
+    if (!ssh) {
+      state.nodes.forEach(function (node) {
+        var addresses = list(node.ipAddresses), name = node.givenName || node.name || "Machine " + node.id;
+        addresses.forEach(function (ip) { options.push({label: name + (addresses.length > 1 ? " (" + ip + ")" : ""), value: ip}); });
+      });
+      Object.keys(sectionOK("hosts", "object") ? (state.draft.hosts || {}) : {}).forEach(function (host) { options.push({label: host, value: host}); });
+    }
+    return options.concat(tagOptions());
+  }
+  function advancedOptions() {
+    var details = ui.element("details", "pkg-policy-advanced");details.appendChild(ui.element("summary", "", "Advanced options"));return details;
+  }
+  function arrayInput(parent, key, label, obj, help) {
+    var original = own(obj, key) ? obj[key] : undefined;
+    if (original !== undefined && (!Array.isArray(original) || original.some(function (item) { return typeof item !== "string"; }))) throw new Error("The existing " + key + " field has an unsupported format and cannot be edited safely.");
+    var area = field(parent, label, key, list(original).join("\n"), {multiline: true, help: help || "One value per line."});
+    return {element: area, initial: area.value, original: original};
+  }
+  function valuesFrom(input) { return input.value.split("\n").map(function (value) { return value.trim(); }).filter(Boolean); }
+  function choiceList(parent, advanced, key, label, obj, options, settings) {
+    settings = settings || {};
+    var data = arrayInput(advanced, key, settings.rawLabel || label.replace(/\?$/, "") + " (policy syntax)", obj, settings.help);
+    var box = ui.element("div", "pkg-policy-choice");parent.appendChild(box);
+    var choices = [["Choose…", ""]].concat(options.map(function (option) { return [option.label, option.value]; }));
+    var select = selectField(box, label, "pick-" + key, choices, "");
+    options.forEach(function (option, index) { select.options[index + 1].disabled = Boolean(option.disabled); });
+    var feedback = ui.element("p", "pkg-policy-field-error");feedback.id = select.id + "-error";feedback.hidden = true;
+    feedback.setAttribute("role", "alert");select.setAttribute("aria-describedby", feedback.id);box.appendChild(feedback);
+    var selected = ui.element("ul", "pkg-policy-selected");box.appendChild(selected);
+    var portBox, port;
+    if (settings.ports) {
+      portBox = ui.element("div", "pkg-policy-port");portBox.hidden = true;box.appendChild(portBox);
+      port = field(portBox, "Port or range", key + "-port", "");port.placeholder = "443";
+      port.addEventListener("input", function () { port.setCustomValidity(""); });
+      portBox.appendChild(button(settings.ports === "destination" ? "Add another destination" : "Add another port", function () {
+        try { finish(); } catch (error) { port.setCustomValidity(error.message);port.reportValidity(); }
+      }));
+    }
+    function labelFor(value) {
+      var option = options.find(function (item) { return item.value === value; });
+      if (option) return option.label;
+      return value.replace(/^group:/, "Group: ").replace(/^tag:/, "Devices tagged ").replace(/^([a-z]+):(\d.*)$/, function (_, proto, ports) {
+        return ["tcp", "udp"].includes(proto) ? proto.toUpperCase() + " port " + ports : value;
+      });
+    }
+    function render() {
+      var values = valuesFrom(data.element);selected.replaceChildren();selected.hidden = !values.length;
+      select.options[0].text = values.length ? "Add another…" : "Choose…";
+      if (values.length) { feedback.hidden = true;select.removeAttribute("aria-invalid"); }
+      values.forEach(function (value, index) {
+        var item = ui.element("li"), name = labelFor(value), remove = button("×", function () {
+          var next = valuesFrom(data.element);next.splice(index, 1);data.element.value = next.join("\n");render();select.focus();
+        });
+        remove.setAttribute("aria-label", "Remove " + name);item.append(ui.element("span", "", name), remove);selected.appendChild(item);
+      });
+    }
+    function needsPort() { return portBox && select.value && (settings.ports === "destination" || select.value === "tcp:" || select.value === "udp:"); }
+    function finish() {
+      var value = select.value;
+      if (!value) return;
+      if (needsPort()) {
+        var ports = port.value.trim(), numbers = ports.split("-").map(Number);
+        var maximum = numbers[numbers.length - 1];
+        if (!/^\d+(?:-\d+)?$/.test(ports) || numbers[0] < 1 || maximum > 65535 || numbers[0] > maximum) {
+          port.focus();throw new Error("Enter a port between 1 and 65535, or a range such as 8000-8100.");
+        }
+        if (settings.ports === "destination") {
+          if (value.includes(":") && !/^(?:tag|autogroup|group):/.test(value)) value = "[" + value + "]";
+          value += ":";
+        }
+        value += ports;
+      }
+      var values = valuesFrom(data.element);if (!values.includes(value)) values.push(value);
+      data.element.value = values.join("\n");select.value = "";select.removeAttribute("aria-invalid");
+      if (portBox) { port.value = "";port.setCustomValidity("");portBox.hidden = true; }
+      render();
+    }
+    select.addEventListener("change", function () {
+      if (portBox) { port.setCustomValidity("");portBox.hidden = !needsPort(); }
+      if (!needsPort()) finish();
+    });
+    data.element.addEventListener("input", render);render();
+    data.finish = finish;
+    data.requireChoice = function () {
+      feedback.textContent = settings.requiredMessage;feedback.hidden = false;
+      select.setAttribute("aria-invalid", "true");select.focus();
+      var error = new Error(settings.requiredMessage);error.inField = true;throw error;
+    };
+    return data;
+  }
+  function setArray(result, key, data, required) {
+    if (data.finish) data.finish();
+    var values = valuesFrom(data.element);
+    if (required && !values.length) {
+      if (data.requireChoice) data.requireChoice();
+      throw new Error("Choose a value for this rule.");
+    }
+    if (data.element.value === data.initial && data.original !== undefined) return;
+    if (values.length || required || data.original !== undefined) result[key] = values;
+  }
+  function groupEditor(name) {
+    if (!sectionOK("groups", "object")) { ui.message("The groups section has an unsupported format and cannot be changed safely.", true);return; }
+    var exists = name !== null, original = exists ? state.draft.groups[name] : [];
+    if (!Array.isArray(original) || original.some(function (value) { return typeof value !== "string"; })) { ui.message("This group has an unsupported format and cannot be edited safely.", true);return; }
+    modal(exists ? "Edit group " + name.replace(/^group:/, "") : "Add group", "Choose the people who belong to this group.", "Save to draft", function (body) {
+      var advanced = advancedOptions();
+      var groupName = field(body, "Group name", "group-name", exists ? name.replace(/^group:/, "") : "", {required: true});if (exists) groupName.readOnly = true;
+      var members = choiceList(body, advanced, "members", "Group members", {members: original}, usersOptions(), {rawLabel: "Member selectors", help: "One identity per line. Existing references stay in place until edited.", requiredMessage: "Choose at least one group member."});
+      body.appendChild(advanced);
+      return {name: groupName, members: members};
+    }, function (values) {
+      var shortName = values.name.value.trim().replace(/^group:/, "");if (!shortName) throw new Error("Enter a group name.");var key = "group:" + shortName;
+      if (!exists && state.draft.groups && own(state.draft.groups, key)) throw new Error("A group with this name already exists.");
+      var out = {};setArray(out, "members", values.members, true);
+      if (!state.draft.groups) state.draft.groups = {};state.draft.groups[key] = out.members || clone(original);changed();
+    });
+  }
+  function ruleEditor(type, index) {
+    if (!sectionOK(type, "array")) { ui.message("The " + type + " section has an unsupported format and cannot be changed safely.", true);return; }
+    var exists = index !== null, original = exists ? state.draft[type][index] : {};
+    if (!original || typeof original !== "object" || Array.isArray(original)) { ui.message("This rule has an unsupported format and cannot be edited safely.", true);return; }
+    try {
+      var title = type === "acls" ? (exists ? "Edit ACL" : "Add ACL") : type === "ssh" ? (exists ? "Edit SSH access" : "Allow SSH access") : (exists ? "Edit access rule" : "Allow access");
+      modal(title, "Save the rule, then review and apply it when you’re ready.", "Save to draft", function (body) {
+        var controls = {}, ssh = type === "ssh", acl = type === "acls", advanced = advancedOptions();
+        if (ssh || acl) { controls.action = selectField(advanced, "Sign-in requirement", "action", ssh ? [["Allow access", "accept"], ["Check identity again", "check"]] : [["Allow access", "accept"]], original.action || "accept");controls.actionInitial = controls.action.value; }
+        controls.src = choiceList(body, advanced, "src", "Who can connect?", original, sourceOptions(ssh), {rawLabel: "Source selectors", requiredMessage: "Choose who can connect."});
+        controls.dst = choiceList(body, advanced, "dst", "Which devices can they reach?", original, destinationOptions(ssh), {rawLabel: "Destination selectors", ports: acl ? "destination" : "", help: acl ? "One destination:port per line. For IPv6 use [address]:port." : "One device, tag or supported selector per line.", requiredMessage: "Choose which devices they can reach."});
+        if (acl) {
+          controls.proto = selectField(body, "Protocol", "proto", [["Headscale default", ""], ["TCP", "tcp"], ["UDP", "udp"], ["ICMP", "icmp"], ["IPv6 ICMP", "ipv6-icmp"], ["Other protocol…", "__other__"]], original.proto || "");
+          controls.protoInitial = controls.proto.value;
+          controls.protoOther = field(body, "Other protocol name or number", "proto-other", controls.proto.value === "__other__" ? String(original.proto || "") : "", {help: "Used when Other protocol is selected."});
+          controls.protoOther.parentNode.querySelector('label[for="policy-field-proto-other"]').hidden = controls.proto.value !== "__other__";controls.protoOther.hidden = controls.proto.value !== "__other__";
+          controls.proto.addEventListener("change", function () { var other = controls.proto.value === "__other__";controls.protoOther.hidden = !other;body.querySelector('label[for="policy-field-proto-other"]').hidden = !other; });
+        }
+        if (type === "grants") {
+          controls.ip = choiceList(body, advanced, "ip", "Which service or port?", original, [
+            {label: "Secure web (HTTPS, port 443)", value: "tcp:443"}, {label: "Home Assistant (port 8123)", value: "tcp:8123"},
+            {label: "SSH port (TCP 22)", value: "tcp:22"}, {label: "Custom TCP port…", value: "tcp:"}, {label: "Custom UDP port…", value: "udp:"}
+          ], {rawLabel: "IP protocols and ports", ports: "service", help: "One entry per line, such as tcp:443, udp:53 or *.", requiredMessage: "Choose a service or port to allow."});
+          controls.via = arrayInput(advanced, "via", "Route via tags (optional)", original, "One tag per line.");
+          var app = own(original, "app") ? JSON.stringify(original.app, null, 2) : "";
+          controls.app = field(advanced, "Application capabilities (optional)", "app", app, {multiline: true, rows: 4, help: "JSON object mapping each capability to its values."});controls.appInitial = app;
+        }
+        if (ssh) {
+          controls.users = choiceList(body, advanced, "users", "Which system accounts?", original, [
+            {label: "Regular accounts (except root)", value: "autogroup:nonroot"}, {label: "System administrator (root)", value: "root"}
+          ], {rawLabel: "System account names or selectors", requiredMessage: "Choose a system account for SSH."});
+          controls.checkPeriod = field(advanced, "Check period (optional)", "checkPeriod", original.checkPeriod || "", {help: "For check rules, use a duration such as 12h or always."});
+          controls.acceptEnv = arrayInput(advanced, "acceptEnv", "Accepted environment variables (optional)", original, "One environment variable or pattern per line.");
+        }
+        var extra = Object.keys(original).filter(function (key) { return !(key in controls); });if (extra.length) advanced.appendChild(ui.element("p", "pkg-note", "Other fields remain unchanged: " + extra.join(", ") + "."));
+        body.appendChild(advanced);
+        return controls;
+      }, function (controls) {
+        var result = clone(original), ssh = type === "ssh", acl = type === "acls";
+        if ((ssh || acl) && (!exists || controls.action.value !== controls.actionInitial)) result.action = controls.action.value;
+        setArray(result, "src", controls.src, true);setArray(result, "dst", controls.dst, true);
+        function optionalText(key) { var current = controls[key].value;if (exists && current === String(original[key] || "")) return;var value = current.trim();if (value) result[key] = value;else if (own(original, key)) delete result[key]; }
+        if (acl && (!exists || controls.proto.value !== controls.protoInitial || (controls.proto.value === "__other__" && controls.protoOther.value !== String(original.proto || "")))) {
+          var proto = controls.proto.value === "__other__" ? controls.protoOther.value.trim() : controls.proto.value;
+          if (controls.proto.value === "__other__" && !proto) throw new Error("Enter the protocol name or number.");
+          if (proto) result.proto = proto;else delete result.proto;
+        }
+        if (type === "grants") {
+          setArray(result, "ip", controls.ip, false);setArray(result, "via", controls.via, false);
+          if (controls.app.value !== controls.appInitial) {
+            if (!controls.app.value.trim()) delete result.app;
+            else { var app;try { app = JSON.parse(controls.app.value); } catch (_) { throw new Error("Application capabilities must be a JSON object."); }
+              if (!app || Array.isArray(app) || typeof app !== "object") throw new Error("Application capabilities must be a JSON object.");result.app = app; }
+          }
+          if (!list(result.ip).length && (!result.app || !Object.keys(result.app).length)) setArray(result, "ip", controls.ip, true);
+        }
+        if (ssh) { setArray(result, "users", controls.users, true);optionalText("checkPeriod");setArray(result, "acceptEnv", controls.acceptEnv, false); }
+        if (!Array.isArray(state.draft[type])) state.draft[type] = [];if (exists) state.draft[type][index] = result;else state.draft[type].push(result);changed();
+      });
+    } catch (error) { ui.message(error.message, true); }
+  }
+  function removeGroup(name) {
+    confirmAction("Remove " + name + "?", "Rules that reference this group are not changed. The server will validate the draft before application.", "Remove from draft", function () { delete state.draft.groups[name];changed(); }, true);
+  }
+  function removeRule(type, index) {
+    confirmAction("Remove this rule?", "The removal only takes effect after you preview and apply the draft.", "Remove from draft", function () { state.draft[type].splice(index, 1);changed(); }, true);
+  }
+  function ruleCard(type, rule, index) {
+    var item = ui.element("div", "pkg-policy-item"), title = type === "acls" ? "ACL" : type === "grants" ? "Grant" : "SSH rule";
+    item.appendChild(ui.element("h4", "", title + " " + (index + 1)));
+    if (!rule || typeof rule !== "object" || Array.isArray(rule)) item.appendChild(ui.element("p", "", readable(rule)));
+    else {
+      if (rule.action) fact(item, "Action", rule.action);fact(item, "Sources", rule.src);fact(item, "Destinations", rule.dst);
+      if (type === "grants") { if (own(rule, "ip")) fact(item, "IP protocols / ports", rule.ip);if (own(rule, "via")) fact(item, "Via", rule.via);if (own(rule, "app")) fact(item, "Application capabilities", rule.app); }
+      if (type === "acls") fact(item, "Protocol", rule.proto || "Headscale default");
+      if (type === "ssh") { fact(item, "System accounts", rule.users);if (own(rule, "checkPeriod")) fact(item, "Check period", rule.checkPeriod);if (own(rule, "acceptEnv")) fact(item, "Accepted environment", rule.acceptEnv); }
+    }
+    var actions = ui.element("div", "pkg-actions");actions.append(button("Edit", function () { ruleEditor(type, index); }), button("Remove", function () { removeRule(type, index); }, true));
+    Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);return item;
+  }
+  function renderPolicy() {
+    policyControls();if (!state.draft) return;
+    var groups = $("groups"), access = $("access-rules"), ssh = $("ssh-rules");groups.replaceChildren();access.replaceChildren();ssh.replaceChildren();
+    var map = state.draft.groups && typeof state.draft.groups === "object" && !Array.isArray(state.draft.groups) ? state.draft.groups : {};
+    Object.keys(map).forEach(function (name) {
+      var item = ui.element("div", "pkg-policy-item");item.appendChild(ui.element("h4", "", name));fact(item, "Members", map[name]);var actions = ui.element("div", "pkg-actions");
+      actions.append(button("Edit", function () { groupEditor(name); }), button("Remove", function () { removeGroup(name); }, true));Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);groups.appendChild(item);
+    });
+    if (!groups.children.length) groups.appendChild(ui.element("p", "pkg-empty", sectionOK("groups", "object") ? "No local groups." : "Unsupported groups format; the section is preserved and editing is disabled."));
+    ["grants", "acls"].forEach(function (type) { list(state.draft[type]).forEach(function (rule, index) { access.appendChild(ruleCard(type, rule, index)); }); });
+    if (!sectionOK("grants", "array") || !sectionOK("acls", "array")) access.appendChild(ui.element("p", "pkg-note", "An access section has an unsupported format. It is preserved and adding entries to it is disabled."));
+    if (!access.children.length) access.appendChild(ui.element("p", "pkg-empty", "No explicit access rules."));
+    list(state.draft.ssh).forEach(function (rule, index) { ssh.appendChild(ruleCard("ssh", rule, index)); });
+    if (!ssh.children.length) ssh.appendChild(ui.element("p", "pkg-empty", sectionOK("ssh", "array") ? "No Tailscale SSH rules." : "Unsupported SSH section; it is preserved and editing is disabled."));
+  }
+  function describe(type, value, key) {
+    if (type === "groups") return "Group " + key + " — members: " + readable(value);
+    if (!value || typeof value !== "object") return type + " — " + readable(value);
+    return (type === "grants" ? "Grant" : type === "acls" ? "ACL" : "SSH") + " — sources: " + readable(value.src) + " → destinations: " + readable(value.dst) +
+      (type === "grants" ? "; IP: " + readable(value.ip) + (own(value, "via") ? "; via: " + readable(value.via) : "") + (own(value, "app") ? "; app: " + readable(value.app) : "") : type === "acls" ? "; action: " + readable(value.action) + "; protocol: " + readable(value.proto || "default") : "; action: " + readable(value.action) + "; accounts: " + readable(value.users) + (own(value, "checkPeriod") ? "; check period: " + readable(value.checkPeriod) : "") + (own(value, "acceptEnv") ? "; environment: " + readable(value.acceptEnv) : ""));
+  }
+  function summary() {
+    var removed = [], added = [], oldGroups = state.base.groups || {}, newGroups = state.draft.groups || {};
+    Array.from(new Set(Object.keys(oldGroups).concat(Object.keys(newGroups)))).forEach(function (key) {
+      if (own(oldGroups, key) && (!own(newGroups, key) || !same(oldGroups[key], newGroups[key]))) removed.push(describe("groups", oldGroups[key], key));
+      if (own(newGroups, key) && (!own(oldGroups, key) || !same(oldGroups[key], newGroups[key]))) added.push(describe("groups", newGroups[key], key));
+    });
+    ["grants", "acls", "ssh"].forEach(function (type) {
+      var before = list(state.base[type]).slice(), after = list(state.draft[type]).slice();
+      before.forEach(function (rule) { var match = after.findIndex(function (candidate) { return same(rule, candidate); });if (match >= 0) after.splice(match, 1);else removed.push(describe(type, rule)); });
+      after.forEach(function (rule) { added.push(describe(type, rule)); });
+    });
+    var target = $("change-summary");target.replaceChildren();
+    [["Added", added, "pkg-policy-preview-add"], ["Removed", removed, "pkg-policy-preview-remove"]].forEach(function (entry) {
+      var section = ui.element("div", "pkg-policy-item " + entry[2]);section.appendChild(ui.element("h4", "", entry[0] + " (" + entry[1].length + ")"));
+      if (!entry[1].length) section.appendChild(ui.element("p", "pkg-muted", "None"));else { var ul = ui.element("ul", "pkg-policy-list");entry[1].forEach(function (item) { ul.appendChild(ui.element("li", "", item)); });section.appendChild(ul); }target.appendChild(section);
+    });
+  }
+  function broadRules(document) {
+    var names = [];
+    function contains(values, target) { return list(values).some(function (value) { return typeof value === "string" && value.trim().toLowerCase() === target; }); }
+    list(document.acls).forEach(function (rule, index) {
+      if (rule && typeof rule.action === "string" && rule.action.trim().toLowerCase() === "accept" && contains(rule.src, "*") && contains(rule.dst, "*:*") ) names.push("ACL " + (index + 1));
+    });
+    list(document.grants).forEach(function (rule, index) {
+      if (rule && contains(rule.src, "*") && contains(rule.dst, "*") && contains(rule.ip, "*")) names.push("Grant " + (index + 1));
+    });
+    return names;
+  }
+  async function preview() {
+    if (!hasDraft() || state.conflict || state.busy) return;state.busy = true;policyControls();
+    try {
+      var candidate = clone(state.draft), revision = state.revision;
+      var result = await ui.api("/api/v1/package/policy/preview", {method: "POST", body: {revision: revision, document: candidate}});
+      if (!same(candidate, state.draft) || revision !== state.revision) throw new Error("The draft changed during validation. Preview it again.");
+      if (typeof result.diff !== "string") throw new Error("The server did not return a policy diff.");state.preview = {document: candidate, revision: revision};summary();$("policy-diff").textContent = result.diff || "No textual changes.";
+      var wide = broadRules(candidate), wideWarning = $("wide-rule-warning");wideWarning.hidden = !wide.length;
+      wideWarning.textContent = "A broad explicit rule remains (" + wide.join(", ") + "). ACLs and grants are cumulative: a narrow grant does not remove access provided by another rule. Review these rules and the server diff; this warning does not cover every broad rule.";
+      var warning = $("preview-warning");warning.hidden = !result.implicitAllowAllBefore;
+      warning.textContent = result.implicitAllowAllBefore && !result.implicitAllowAllAfter ? "The implicit allow-all policy will end. Previously permitted connections are not individually listed in the diff. Confirm administration and recovery access before applying." : "The implicit allow-all policy remains in effect; devices can still communicate by default.";
+      $("policy-preview").hidden = false;$("policy-preview").scrollIntoView({behavior: "smooth", block: "start"});ui.message("Server validation passed. Review the changes before applying.");
+    } catch (error) { failure(error, "Preview failed"); }
+    finally { state.busy = false;policyControls(); }
+  }
+  function apply() {
+    if (!state.preview || !same(state.preview.document, state.draft) || state.conflict) return;
+    confirmAction("Apply this policy?", "This saves the network and SSH policy and briefly restarts Headscale. Connections may be interrupted while the server restarts. Confirm that the preview and access to administration and recovery have been checked.", "Apply policy", async function () {
+      state.busy = true;policyControls();try { var data = await ui.api("/api/v1/package/policy", {method: "PUT", body: {revision: state.preview.revision, document: state.preview.document}});snapshot(data);ui.message("Policy saved. The saved version is shown below."); }
+      catch (error) { failure(error, "Application failed");throw error; }finally { state.busy = false;policyControls(); }
+    }, false, "Updating the policy, restarting Headscale and waiting for the health check…");
+  }
+  function restore() {
+    if (!state.rollback || state.conflict) return;
+    confirmAction("Restore the previous policy?", "This restores the previous policy file and briefly restarts Headscale. Connections may be interrupted while the server restarts. If the previous policy was more open, restoration may reopen access between devices. Check its rules and recovery access. Any draft in this browser will be discarded.", "Restore previous version", async function () {
+      state.busy = true;policyControls();try { snapshot(await ui.api("/api/v1/package/policy/restore", {method: "POST", body: {revision: state.revision}}));ui.message("Previous policy saved. The saved version is shown below."); }
+      catch (error) { failure(error, "Restore failed");throw error; }finally { state.busy = false;policyControls(); }
+    }, true, "Restoring the policy, restarting Headscale and waiting for the health check…");
+  }
+  function renderRoutes() {
+    var container = $("routes-list");container.replaceChildren();
+    if (!state.routes.length) { container.appendChild(ui.element("p", "pkg-empty", "No machines with routes were returned."));return; }
+    state.routes.forEach(function (node) {
+      var available = list(node.availableRoutes), approved = list(node.approvedRoutes), serving = list(node.subnetRoutes), all = Array.from(new Set(available.concat(approved, serving)));
+      if (!all.length) return;
+      var item = ui.element("div", "pkg-policy-item"), form = ui.element("form"), inputs = [];
+      item.appendChild(ui.element("h4", "", (node.name || "Machine " + node.id) + " (#" + node.id + ")"));fact(item, "Announced", available);fact(item, "Approved", approved);fact(item, "Serving", serving);
+      var paths = ui.element("div", "pkg-policy-routes"), exits = ["0.0.0.0/0", "::/0"], exitInput = null, exitTouched = false;
+      all.filter(function (route) { return !exits.includes(route); }).forEach(function (route) {
+        var label = ui.element("label", "pkg-check"), box = ui.element("input");box.type = "checkbox";box.value = route;box.checked = approved.includes(route);box.disabled = !available.includes(route) && !box.checked;
+        label.append(box, document.createTextNode(route + " — subnet" + (!available.includes(route) ? " (not currently announced)" : "")));paths.appendChild(label);inputs.push(box);
+      });
+      if (all.some(function (route) { return exits.includes(route); })) {
+        var exitLabel = ui.element("label", "pkg-check"), anyApproved = exits.some(function (route) { return approved.includes(route); });
+        var allApproved = exits.every(function (route) { return approved.includes(route); });
+        var bothAllowed = exits.every(function (route) { return available.includes(route) || approved.includes(route); });
+        exitInput = ui.element("input");exitInput.type = "checkbox";exitInput.checked = anyApproved;exitInput.indeterminate = anyApproved && !allApproved;exitInput.disabled = !bothAllowed && !anyApproved;
+        exitInput.addEventListener("change", function () {
+          if (exitInput.checked && !bothAllowed) { exitInput.checked = anyApproved;exitInput.indeterminate = anyApproved && !allApproved;ui.message("Both exit routes must be announced or already approved before enabling an exit node.", true);return; }
+          exitTouched = true;exitInput.indeterminate = false;
+        });
+        exitLabel.append(exitInput, document.createTextNode("Approve exit node (IPv4 and IPv6)"));paths.appendChild(exitLabel);
+        var detail = !bothAllowed ? "Both exit routes must be announced or already approved before enabling this exit node." : anyApproved && !allApproved ? "Only one exit route is approved. Choose whether to approve both or remove the approval before saving." : "Headscale approves or removes both exit routes together.";
+        paths.appendChild(ui.element("p", "pkg-field-help", detail));
+      }
+      form.appendChild(paths);
+      var save = ui.element("button", "pkg-button", "Save approvals");save.type = "submit";form.appendChild(save);
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (exitInput && exitInput.indeterminate && !exitTouched) { ui.message("Choose whether to approve or remove both exit routes before saving.", true);return; }
+        var selected = inputs.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+        if (exitInput) {
+          if (exitTouched && exitInput.checked) selected = selected.concat(exits);
+          else if (!exitTouched) selected = selected.concat(approved.filter(function (route) { return exits.includes(route); }));
+        }
+        if (same(selected.slice().sort(), approved.slice().sort())) { ui.message("No route approval changes.");return; }
+        confirmAction("Save route approvals?", "Approvals take effect immediately for " + (node.name || "machine " + node.id) + ". Requested approvals: " + (selected.join(", ") || "none") + ". Access permissions are configured separately.", "Save approvals", async function () {
+          save.disabled = true;try { var data = await ui.api("/api/v1/package/routes", {method: "PUT", body: {nodeId: node.id, revision: node.revision, approvedRoutes: selected}});if (!Array.isArray(data.nodes)) throw new Error("The server did not return the updated routes.");state.routes = data.nodes;renderRoutes();ui.message("Route approvals saved. The server's current state is shown."); }
+          catch (error) { if (error.status === 409) { save.dataset.stale = "true";ui.message("Routes changed on the server. Reload routes before saving approvals.", true); } else ui.message("Route approvals could not be saved: " + error.message, true);throw error; }
+          finally { save.disabled = save.dataset.stale === "true"; }
+        });
+      });item.appendChild(form);container.appendChild(item);
+    });
+    if (!container.children.length) container.appendChild(ui.element("p", "pkg-empty", "No announced or approved routes."));
+  }
+  async function loadRoutes() {
+    $("refresh-routes").disabled = true;try { var data = await ui.api("/api/v1/package/routes");if (!Array.isArray(data.nodes)) throw new Error("Invalid routes response.");state.routes = data.nodes;renderRoutes(); }
+    catch (error) { $("routes-list").replaceChildren(ui.element("p", "pkg-empty", "Routes could not be loaded. Try Reload routes."));ui.message(error.message, true); }
+    finally { $("refresh-routes").disabled = false; }
+  }
+  $("add-group").addEventListener("click", function () { groupEditor(null); });$("add-grant").addEventListener("click", function () { ruleEditor("grants", null); });
+  $("add-acl").addEventListener("click", function () { ruleEditor("acls", null); });$("add-ssh").addEventListener("click", function () { ruleEditor("ssh", null); });
+  $("preview-policy").addEventListener("click", preview);$("apply-policy").addEventListener("click", apply);$("restore-policy").addEventListener("click", restore);
+  $("refresh-policy").addEventListener("click", function () {
+    if (hasDraft()) confirmAction("Discard this draft?", "Reloading replaces the local draft with the active policy.", "Discard and reload", loadPolicy, true);else loadPolicy();
+  });
+  $("refresh-routes").addEventListener("click", loadRoutes);
+  page.guard(hasDraft);
+  var directory = Promise.allSettled([ui.api("/api/v1/user"), ui.api("/api/v1/node")]).then(function (results) {
+    if (results[0].status === "fulfilled") state.users = list(results[0].value.users);
+    if (results[1].status === "fulfilled") state.nodes = list(results[1].value.nodes);
+    if (results.some(function (result) { return result.status === "rejected"; })) ui.message("Some users or machines could not be loaded. Existing entries are preserved; reload the page to retry the pickers.", true);
+  });
+  return Promise.all([directory, loadPolicy(), loadRoutes()]);
+});

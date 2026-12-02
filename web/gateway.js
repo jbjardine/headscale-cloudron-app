@@ -1,7 +1,6 @@
-(function () {
+window.HeadscalePackage.register("gateway", function (ui, page) {
   "use strict";
-  var ui = window.HeadscalePackage;
-  var $ = function (id) { return document.getElementById(id); };
+  var $ = page.id;
   var nodes = [], current = null, polling = false;
   function message(text, error) { $("message").textContent = text;$("message").className = "pkg-notice" + (error ? " pkg-error" : "");$("message").hidden = !text; }
   function status(data) {
@@ -20,7 +19,7 @@
     return { wrap: wrap, field: field };
   }
   function unusedListenPort() {
-    var used = new Set(Array.from(document.querySelectorAll(".rule-listen-port")).map(function (field) { return Number(field.value); }));
+    var used = new Set(Array.from(page.root.querySelectorAll(".rule-listen-port")).map(function (field) { return Number(field.value); }));
     for (var port = 1445; port <= 65535; port++) if (!used.has(port)) return port;
     for (var lower = 1024; lower < 1445; lower++) if (!used.has(lower)) return lower;
     return null;
@@ -61,7 +60,7 @@
       enabled: $("enabled").checked, headscaleUserId: $("headscale-user").value, officialAuthKey: $("official-key").value.trim(), sourceMode: $("source-mode").value,
       allowedSources: $("allowed-sources").value.split(/[\n,]/).map(function (value) { return value.trim(); }).filter(Boolean),
       maxConnections: Number($("max-connections").value), maxBytesPerSecond: Math.round(Number($("max-mbps").value) * 1000000 / 8), idleTimeoutSeconds: Number($("idle-timeout").value),
-      rules: Array.from(document.querySelectorAll(".pkg-rule")).map(function (row) {
+      rules: Array.from(page.root.querySelectorAll(".pkg-rule")).map(function (row) {
         var machine = row.querySelector(".rule-node").value.split("|");
         return { nodeId: machine[0], targetIp: machine[1], targetPort: Number(row.querySelector(".rule-target-port").value), listenPort: Number(row.querySelector(".rule-listen-port").value) };
       })
@@ -70,14 +69,15 @@
     catch (error) { message(error.message, true); }
     finally { $("save").disabled = false; }
   });
-  Promise.all([ui.api("/api/v1/user"), ui.api("/api/v1/node"), ui.api("/api/v1/package/gateway")]).then(function (results) {
+  var initial = Promise.all([ui.api("/api/v1/user"), ui.api("/api/v1/node"), ui.api("/api/v1/package/gateway")]).then(function (results) {
     (results[0].users || []).forEach(function (user) { $("headscale-user").appendChild(new Option(ui.userName(user), String(user.id))); });
     nodes = results[1].nodes || [];$("no-machines").hidden = Boolean(nodes.length);$("add-rule").disabled = !nodes.length;showSettings(results[2]);$("save").disabled = false;
   }).catch(function (error) { message(error.message, true); });
-  window.setInterval(async function () {
+  page.every(async function () {
     if (polling || document.hidden || !current) return;polling = true;
     try { status(await ui.api("/api/v1/package/gateway")); }
     catch (_) { $("connection-status").textContent = "Connection status unavailable. Retrying…"; }
     finally { polling = false; }
   }, 5000);
-})();
+  return initial;
+});
