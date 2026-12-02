@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
   const coordination = process.env.COORD_ORIGIN;
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {}),
     args: ['--disable-background-networking']
   });
   const context = await browser.newContext({extraHTTPHeaders: {
