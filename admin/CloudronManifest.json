@@ -1,0 +1,19 @@
+{
+  "id": "io.github.jbjardine.headscale-cloudron-console",
+  "title": "Headscale Console",
+  "author": "Headscale authors",
+  "description": "Cloudron-authenticated administration console for a separate Headscale coordination app.",
+  "tagline": "Headscale administration console",
+  "version": "0.1.0",
+  "manifestVersion": 2,
+  "minBoxVersion": "9.1.0",
+  "healthCheckPath": "/health",
+  "httpPort": 8080,
+  "configurePath": "/web/",
+  "website": "https://headscale.net/",
+  "addons": {
+    "localstorage": {},
+    "proxyAuth": {}
+  },
+  "capabilities": []
+}

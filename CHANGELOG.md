@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.8-3 - 2026-12-02
+
+- Add an optional separate Cloudron administration console with native VPN protection. Keep device coordination and enrollment accessible on the Headscale address.
+- Use the configured Headscale server address in enrollment guides and commands.
+
 ## 0.29.8-2 - 2026-12-02
 
 - Guide users through connecting a device and put enrollment keys under advanced options.

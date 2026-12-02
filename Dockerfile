@@ -51,7 +51,8 @@ RUN for f in /app/code/ui/web/*.html; do \
       fi; \
     done
 
-COPY Caddyfile supervisord.conf ui-api-proxy.py gateway_settings.py policy_settings.py CloudronManifest.json derp_config.py ui-init.sh caddy-start.sh start.sh /app/code/
+COPY Caddyfile Caddyfile.split supervisord.conf ui-api-proxy.py gateway_settings.py policy_settings.py CloudronManifest.json derp_config.py ui-init.sh caddy-start.sh start.sh /app/code/
+COPY admin/relay.py /app/code/admin-relay.py
 COPY --from=gateway-build /out/headscale-gateway /usr/local/bin/headscale-gateway
 COPY --from=gateway-build /out/headscale-hujson /usr/local/bin/headscale-hujson
 COPY gateway/TAILSCALE-LICENSE /app/code/licenses/TAILSCALE-LICENSE

@@ -1,7 +1,7 @@
 window.HeadscalePackage.register("settings", function (ui, page) {
   "use strict";
   var $ = page.id;
-  $("login-server").value = location.origin;$("theme").value = ui.stored("headscale-package-theme", "light");
+  $("login-server").value = "";$("login-server").placeholder = "Loading…";$("theme").value = ui.stored("headscale-package-theme", "light");
   $("theme").addEventListener("change", function () { ui.theme($("theme").value); });
   async function connection() {
     $("test-connection").disabled = true;$("server-status").textContent = "Checking connection…";
@@ -17,5 +17,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
       $("versions").append(ui.element("dt", "", entry[0]), ui.element("dd", "", entry[1] || "Unknown"));
     });
   }).catch(function (error) { $("versions").textContent = "Versions unavailable";ui.message(error.message, true); });
-  return Promise.all([versions, connection()]);
+  var serverAddress = ui.coordinationOrigin().then(function (value) { $("login-server").value = value; })
+    .catch(function () { $("login-server").placeholder = "Server address unavailable"; });
+  return Promise.all([versions, serverAddress, connection()]);
 });

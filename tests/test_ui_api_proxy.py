@@ -149,14 +149,22 @@ class ProxyTests(unittest.TestCase):
 
     def test_package_information_does_not_expose_credentials(self):
         manifest = json.dumps({"version": "0.29.4-3", "secret": "not-for-the-browser"})
-        with patch("builtins.open", mock_open(read_data=manifest)), patch.dict(proxy.os.environ, {
+        with patch("builtins.open", mock_open(read_data=manifest)), patch.object(proxy, "coordination_origin", return_value=proxy.APP_ORIGIN), patch.dict(proxy.os.environ, {
             "HEADSCALE_VERSION": "0.29.4", "HEADSCALE_UI_VERSION": "2026.03.17", "OTHER_SECRET": "not-for-the-browser",
         }):
             status, data, headers = self.request("/api/v1/package/info")
         self.assertEqual(status, 200)
-        self.assertEqual(data, {"version": "0.29.4-3", "headscaleVersion": "0.29.4", "upstreamUiVersion": "2026.03.17"})
+        self.assertEqual(data, {"version": "0.29.4-3", "headscaleVersion": "0.29.4", "upstreamUiVersion": "2026.03.17",
+                                "coordinationOrigin": proxy.APP_ORIGIN, "consoleSeparated": proxy.CONSOLE_SEPARATED})
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(self.request("/api/v1/package/info", {}, method="POST")[0], 405)
+
+    def test_coordination_address_comes_from_headscale_configuration(self):
+        for value, expected in (("https://control.example.test/", "https://control.example.test"),
+                                ("https://user@control.example.test", None),
+                                ("https://control.example.test/path", None), ("", None)):
+            with self.subTest(value=value), patch("builtins.open", mock_open(read_data=json.dumps({"server_url": value}))):
+                self.assertEqual(proxy.coordination_origin(), expected)
 
     def test_unknown_or_wrong_user_key_is_not_expired(self):
         for payload in [{"user": "2", "key": "public-prefix-7"}, {"user": "1", "key": "unknown"}]:

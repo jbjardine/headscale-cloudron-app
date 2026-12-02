@@ -1,0 +1,36 @@
+:8080 {
+	# Caddy matches cleaned, decoded paths. Do not expose either administrative API.
+	@administration path /web* /api*
+	handle @administration {
+		respond 404
+	}
+	reverse_proxy 127.0.0.1:8081
+}
+
+:8092 {
+	bind 127.0.0.1
+	@uiApiKeyMutation {
+		path /web/api/v1/apikey*
+		method POST PUT PATCH DELETE
+	}
+	handle @uiApiKeyMutation {
+		header Content-Type application/json
+		respond `{"message":"Headscale API keys are managed by the Cloudron package"}` 403
+	}
+	handle /web/api/* {
+		uri strip_prefix /web
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle /web/config.js {
+		root * /run/headscale-ui
+		header Cache-Control "no-store"
+		rewrite * /config.js
+		file_server
+	}
+	handle_path /web* {
+		root * /app/code/ui/web
+		try_files {path} /index.html
+		file_server
+	}
+	respond 404
+}
