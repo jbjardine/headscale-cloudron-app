@@ -3,22 +3,19 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
-const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
 const target = process.argv[2];
 assert(target && !target.includes('://'), 'Pass the Docker image to test');
 const container = 'headscale-policy-browser-' + process.pid;
-const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'headscale-policy-browser-'));
-const data = path.join(temporary, 'data');
+const policyFile = '/app/data/acl.hujson';
 const original = '{\n  // Preserve this file exactly when restoring.\n  "tagOwners": {"tag:policy-qa": []},\n  "hosts": {"demo-ha": "192.0.2.10"},\n}\n';
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
+const readPolicy = () => execFileSync('docker', ['exec', container, 'cat', policyFile], { encoding: 'utf8' });
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function main() {
-  fs.mkdirSync(data);
-  fs.writeFileSync(path.join(data, 'acl.hujson'), original);
   const port = await new Promise(resolve => {
     const socket = net.createServer();
     socket.listen(0, '127.0.0.1', () => {
@@ -29,8 +26,10 @@ async function main() {
   const base = `http://127.0.0.1:${port}`;
   let browser;
   try {
+    // Keep files inside the disposable container and seed only on first start.
     docker('run', '-d', '--name', container, '-p', `127.0.0.1:${port}:8080`,
-      '-e', `CLOUDRON_APP_ORIGIN=${base}`, '--mount', `type=bind,src=${data},dst=/app/data`, target);
+      '-e', `CLOUDRON_APP_ORIGIN=${base}`, target, 'sh', '-ec',
+      'mkdir -p /app/data; [ -e "$2" ] || printf "%s" "$1" > "$2"; exec /app/code/start.sh', 'seed-policy', original, policyFile);
     browser = await chromium.launch({headless: true});
     const context = await browser.newContext({viewport: {width: 1280, height: 900}});
     const api = `${base}/web/api/v1`;
@@ -108,7 +107,7 @@ async function main() {
     await page.getByRole('button', {name: 'Preview changes', exact: true}).click();
     await page.getByRole('heading', {name: 'Review policy changes', exact: true}).waitFor();
     assert.match(await page.locator('#preview-warning').innerText(), /implicit allow-all policy will end/i);
-    assert.equal(fs.readFileSync(path.join(data, 'acl.hujson'), 'utf8'), original, 'Preview modified active policy');
+    assert.equal(readPolicy(), original, 'Preview modified active policy');
     await page.getByRole('button', {name: 'Confirm and apply', exact: true}).click();
     const [applied] = await Promise.all([
       page.waitForResponse(response => response.url() === api + '/package/policy' && response.request().method() === 'PUT'),
@@ -145,7 +144,7 @@ async function main() {
     ]);
     assert(restored.ok(), await restored.text());
     await page.getByRole('dialog').waitFor({state: 'hidden'});
-    assert.equal(fs.readFileSync(path.join(data, 'acl.hujson'), 'utf8'), original);
+    assert.equal(readPolicy(), original);
 
     // Keep the current view visible while the destination is still loading.
     let resumeNodes;
@@ -173,7 +172,9 @@ async function main() {
 
     // Headscale accepts case variants. A broad legacy rule must not disappear
     // from the editor or be mistaken for the implicit default.
-    fs.writeFileSync(path.join(data, 'acl.hujson'), '{"ACLs":[{"Action":"accept","Src":["*"],"Dst":["*:*"]}]}\n');
+    execFileSync('docker', ['exec', '-i', container, 'sh', '-c', 'cat > "$1"', 'write-policy', policyFile], {
+      input: '{"ACLs":[{"Action":"accept","Src":["*"],"Dst":["*:*"]}]}\n'
+    });
     docker('restart', container);
     const restartedBy = Date.now() + 60000;
     let legacy;
@@ -206,8 +207,7 @@ async function main() {
     console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL and mobile overflow.');
   } finally {
     if (browser) await browser.close();
-    try { docker('rm', '-f', container); } catch (_) {}
-    fs.rmSync(temporary, {recursive: true, force: true});
+    try { docker('rm', '-f', '-v', container); } catch (_) {}
   }
 }
 
