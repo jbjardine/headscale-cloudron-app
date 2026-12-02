@@ -3,6 +3,7 @@
 ## 0.29.8-2 - 2026-12-02
 
 - Guide users through connecting a device and put enrollment keys under advanced options.
+- Document optional browser enrollment through a separate Cloudron OIDC client and a dedicated enrollment group.
 - Use one green Carbone-inspired shell, in-page navigation and a version footer across the console.
 - Manage access groups, connection rules, Tailscale SSH and route approvals from the protected UI.
 - Preview and validate policy edits before applying them, with a restorable copy of the prior file.

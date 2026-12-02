@@ -1,6 +1,6 @@
 # Headscale for Cloudron
 
-Run your own Tailscale control server on Cloudron. The built-in web UI guides you through connecting a device and lets you manage users, access rules, routes and enrollment keys. Sign in with Cloudron to administer your network.
+Run your own Headscale coordination server on Cloudron. The web console guides device setup and lets you manage users, network access, Tailscale SSH and routes. Cloudron sign-in protects the console. With optional OIDC enrollment configured in Headscale, permitted users can join from their browser. Servers and automated setups can use enrollment keys.
 
 [Install](#install) · [Screenshots](#screenshots) · [Cloudron Community Apps](https://ca.cloudron.io/app/io.github.jbjardine.headscale-cloudron-app) · [Releases](https://github.com/jbjardine/headscale-cloudron-app/releases)
 
@@ -57,6 +57,8 @@ Tagged machines have their own group. In Headscale 0.29, assigning tags removes 
 Open **Connect a device** and select the device you want to add. The guide shows how to enter your Headscale server address or copy a desktop command. When your administrator has configured OIDC, complete sign-in and confirm the registration in your browser.
 
 Cloudron sign-in protects the administration UI. Configure Headscale device sign-in separately if you want to use OIDC for registration. Cloudron groups can filter who may enroll via OIDC. Local Headscale groups and rules control network access after enrollment. See the [Headscale OIDC guide](https://headscale.net/stable/ref/oidc/).
+
+For device sign-in with Cloudron, configure a [separate Cloudron OIDC client](https://docs.cloudron.io/user-directory/#openid-connect) and register the Headscale app’s `/oidc/callback` URL. Use a dedicated Cloudron group to decide who may enroll. Configure network access for the enrolled devices in Headscale.
 
 For servers and automated setup, open **Advanced options** on the same page. Select or create a Headscale user, then choose a registration type. Copy the complete key from the creation dialog and run its connection command on the machine. The **Users** page can open this form directly for the selected user.
 
