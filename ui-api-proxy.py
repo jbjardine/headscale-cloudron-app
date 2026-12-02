@@ -9,6 +9,8 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import yaml
+
 from gateway_settings import GatewayManager
 from policy_settings import PolicyManager, RouteManager, SettingsError, safe_json_loads
 
@@ -18,6 +20,9 @@ API_KEY_FILE = os.environ.get("HEADSCALE_UI_API_KEY_FILE", "/app/data/ui_apikey"
 LISTEN_HOST = os.environ.get("HEADSCALE_UI_PROXY_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("HEADSCALE_UI_PROXY_PORT", "8090"))
 APP_ORIGIN = os.environ.get("CLOUDRON_APP_ORIGIN", "http://localhost:8080").rstrip("/")
+UI_ORIGIN = os.environ.get("HEADSCALE_ADMIN_ORIGIN", APP_ORIGIN).rstrip("/")
+CONSOLE_SEPARATED = "HEADSCALE_ADMIN_ORIGIN" in os.environ
+CONFIG_PATH = os.environ.get("HEADSCALE_CONFIG", "/app/data/config.yaml")
 MAX_REQUEST_BYTES = 1024 * 1024
 
 TIMESTAMP_RE = re.compile(r"(\.\d{3})\d+(Z|[+-]\d{2}:\d{2})$")
@@ -53,6 +58,22 @@ def read_api_key():
         return key_file.read().strip()
 
 
+def coordination_origin():
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as config_file:
+            value = yaml.safe_load(config_file).get("server_url")
+        if not isinstance(value, str):
+            return None
+        parsed = urllib.parse.urlsplit(value)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or
+                parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+            return None
+        _ = parsed.port
+        return value.rstrip("/")
+    except (OSError, ValueError, AttributeError, UnicodeError, yaml.YAMLError):
+        return None
+
+
 def package_info():
     try:
         with open("/app/code/CloudronManifest.json", encoding="utf-8") as manifest_file:
@@ -60,7 +81,8 @@ def package_info():
     except (OSError, ValueError):
         version = "unknown"
     return {"version": version, "headscaleVersion": os.environ.get("HEADSCALE_VERSION", "unknown"),
-            "upstreamUiVersion": os.environ.get("HEADSCALE_UI_VERSION", "unknown")}
+            "upstreamUiVersion": os.environ.get("HEADSCALE_UI_VERSION", "unknown"),
+            "coordinationOrigin": coordination_origin(), "consoleSeparated": CONSOLE_SEPARATED}
 
 
 def server_api(method, path, payload=None, timeout=30):
@@ -200,7 +222,7 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
 
         if self.command not in ("GET", "HEAD", "OPTIONS"):
             origin = self.headers.get("Origin")
-            if (origin and origin != APP_ORIGIN) or (not origin and self.headers.get("X-Headscale-UI") != "1"):
+            if (origin and origin != UI_ORIGIN) or (not origin and self.headers.get("X-Headscale-UI") != "1"):
                 self.send_text_response(403, "Use the authenticated, same-origin Headscale UI")
                 return
 

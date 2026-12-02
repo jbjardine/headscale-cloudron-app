@@ -83,13 +83,9 @@ if ! api_key_is_valid "${api_key}"; then
   chmod 600 "${KEY_FILE}"
 fi
 
-UI_API_URL="${APP_ORIGIN%/}/web"
-export UI_API_URL
-js_url="$(python3 -c 'import json,os; print(json.dumps(os.environ["UI_API_URL"]))')"
-
 cat > "${UI_CONFIG}" <<EOF
 (function () {
-  var url = ${js_url};
+  var url = window.location.origin + '/web';
   try {
     localStorage.setItem('headscaleURL', url);
     localStorage.removeItem('headscaleAPIKey');

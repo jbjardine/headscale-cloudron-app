@@ -56,6 +56,21 @@
     return packageInfoRequest;
   }
 
+  function coordinationOrigin() {
+    return packageInfo().then(function (info) {
+      var value = info.coordinationOrigin;
+      if (typeof value !== "string") throw new Error("Headscale server address is unavailable.");
+      var url;
+      try { url = new URL(value); } catch (_) { throw new Error("Headscale server address is unavailable."); }
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+          url.pathname !== "/" || url.search || url.hash ||
+          (info.consoleSeparated && url.origin === window.location.origin)) {
+        throw new Error("Headscale server address is unavailable.");
+      }
+      return url.origin;
+    });
+  }
+
   function element(tag, className, text) {
     var node = document.createElement(tag);
     if (className) node.className = className;
@@ -119,16 +134,25 @@
     });
     actions.appendChild(reveal);
     dialog.appendChild(actions);
-    var origin = window.location.origin;
+    var origin = null;
     dialog.appendChild(element("h3", "", "Connection command"));
-    var command = element("pre", "pkg-command", "tailscale up --login-server=" + shellQuote(origin) + " --auth-key='<your enrollment key>'");
+    var command = element("pre", "pkg-command", "Loading server address…");
     dialog.appendChild(command);
     var commandCopy = element("button", "pkg-button", "Copy connection command (includes key)");
     commandCopy.type = "button";
+    commandCopy.disabled = true;
     commandCopy.addEventListener("click", function () {
       copy("tailscale up --login-server=" + shellQuote(origin) + " --auth-key=" + shellQuote(secret.value), commandCopy);
     });
     dialog.appendChild(commandCopy);
+    coordinationOrigin().then(function (value) {
+      if (!dialog.isConnected) return;
+      origin = value;
+      command.textContent = "tailscale up --login-server=" + shellQuote(origin) + " --auth-key='<your enrollment key>'";
+      commandCopy.disabled = false;
+    }).catch(function () {
+      if (dialog.isConnected) command.textContent = "Server address unavailable. Reload before copying a connection command.";
+    });
     dialog.appendChild(element("p", "pkg-note", "Key expiry does not disconnect registered machines."));
     var footer = element("div", "pkg-actions pkg-dialog-footer");
     var close = element("button", "pkg-button", "Close");
@@ -436,6 +460,7 @@
 
   window.HeadscalePackage = { api: api, element: element, userName: userName, copy: copy, showCreatedKey: showCreatedKey,
     date: date, keyState: keyState, keyTable: keyTable, message: message, formDialog: formDialog,
-    stored: stored, remember: remember, theme: theme, register: register, packageInfo: packageInfo };
+    stored: stored, remember: remember, theme: theme, register: register, packageInfo: packageInfo,
+    coordinationOrigin: coordinationOrigin };
   navigation();
 })();

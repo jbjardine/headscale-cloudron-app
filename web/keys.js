@@ -3,6 +3,7 @@ window.HeadscalePackage.register("keys", function (ui, page) {
   var $ = page.id;
   var loadingVersion = 0;
   var userLoadingVersion = 0;
+  var serverOrigin = null;
   var keyOptionsReady;
   var devices = {
     ios: {instructions: "Tap your profile icon in Tailscale, then Log in or your current account. Tap ⋯ and choose Use a custom coordination server. Paste the address below and tap Log in."},
@@ -21,7 +22,7 @@ window.HeadscalePackage.register("keys", function (ui, page) {
     $("connect-instructions").textContent = device.instructions;
     $("connect-address-row").hidden = Boolean(device.command);
     $("connect-command-row").hidden = !device.command;
-    $("connect-command").textContent = device.command ? device.command + " login --login-server=" + location.origin : "";
+    $("connect-command").textContent = device.command ? (serverOrigin ? device.command + " login --login-server=" + serverOrigin : "Server address unavailable") : "";
     $("connect-help").href = "https://tailscale.com/docs/how-to/set-up-custom-coordination-server?tab=" + platform;
   }
 
@@ -92,8 +93,16 @@ window.HeadscalePackage.register("keys", function (ui, page) {
     } catch (error) { message(error.message, true); }
     finally { $("create-key").disabled = !$("user").value; }
   });
-  $("connect-address").textContent = location.origin;
-  $("connect-preview-note").hidden = !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  $("connect-address").textContent = "Loading server address…";
+  $("copy-connect-address").disabled = true;$("copy-connect-command").disabled = true;
+  var serverAddress = ui.coordinationOrigin().then(function (value) {
+    serverOrigin = value;$("connect-address").textContent = value;
+    $("connect-preview-note").hidden = !["127.0.0.1", "localhost", "[::1]"].includes(new URL(value).hostname);
+    $("copy-connect-address").disabled = false;$("copy-connect-command").disabled = false;showInstructions();
+  }).catch(function () {
+    $("connect-address").textContent = "Server address unavailable";showInstructions();
+    message("Server address unavailable. Reload before connecting a device.", true);
+  });
   $("connect-platform").addEventListener("change", showInstructions);
   $("copy-connect-address").addEventListener("click", function () { ui.copy($("connect-address").textContent, this); });
   $("copy-connect-command").addEventListener("click", function () { ui.copy($("connect-command").textContent, this); });
@@ -105,5 +114,6 @@ window.HeadscalePackage.register("keys", function (ui, page) {
     return keyOptionsReady;
   }
   $("key-options").addEventListener("toggle", function () { if (this.open) loadKeyOptions(); });
-  if (selected) { $("key-options").open = true;return loadKeyOptions(); }
+  if (selected) { $("key-options").open = true;return Promise.all([serverAddress, loadKeyOptions()]); }
+  return serverAddress;
 });

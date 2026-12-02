@@ -15,4 +15,4 @@ if [ ! -s "${KEY_FILE}" ]; then
   exit 1
 fi
 
-exec /usr/sbin/caddy run --config /app/code/Caddyfile --adapter caddyfile
+exec /usr/sbin/caddy run --config "${HEADSCALE_CADDY_CONFIG:-/app/code/Caddyfile}" --adapter caddyfile

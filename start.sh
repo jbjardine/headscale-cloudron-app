@@ -255,6 +255,20 @@ fi
 
 chown -R "${RUN_USER}" /app/data /run/headscale /run/caddy "${UI_RUNTIME_DIR}" || true
 
+if [ -e /app/data/admin-split.json ] || [ -L /app/data/admin-split.json ]; then
+  HEADSCALE_CADDY_CONFIG=/app/code/Caddyfile.split
+  export HEADSCALE_CADDY_CONFIG
+  if [ -f /app/data/admin-relay-secret ]; then
+    chmod 600 /app/data/admin-relay-secret
+  fi
+  # A broken configuration still serves device coordination, never the old UI.
+  if ! HEADSCALE_ADMIN_ORIGIN="$(python3 /app/code/admin-relay.py coordination-origin 2>/dev/null)"; then
+    HEADSCALE_ADMIN_ORIGIN=invalid
+    echo "Split admin configuration invalid; administration remains closed" >&2
+  fi
+  export HEADSCALE_ADMIN_ORIGIN
+fi
+
 export XDG_DATA_HOME="${CADDY_DATA_DIR}"
 export XDG_CONFIG_HOME="${CADDY_CONFIG_DIR}"
 

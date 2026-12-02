@@ -179,6 +179,15 @@ jobs:
           node tests/browser/smoke.cjs headscale-cloudron-app:candidate
           node tests/browser/policy-smoke.cjs headscale-cloudron-app:candidate
 
+      - name: Test the separate Cloudron administration console
+        env:
+          COORD_IMAGE: headscale-cloudron-app:candidate
+          ADMIN_IMAGE: headscale-cloudron-console:candidate
+          RUN_BROWSER: "1"
+        run: |
+          docker build --tag "$ADMIN_IMAGE" admin
+          NODE_PATH="$PWD/tests/browser/node_modules" python3 tests/smoke_admin_split.py
+
       - name: Save UI screenshots
         if: always()
         continue-on-error: true
