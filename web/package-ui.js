@@ -2,8 +2,19 @@
   "use strict";
   if (window.HeadscalePackage) return;
 
+  var activeView, pendingNavigation, reversingHistory, packageInfoRequest;
+  var pageFactories = new Map(), loadedScripts = new Map(), savedScroll = new Map();
+  var pages = [
+    ["users", "Users", [["circle", {cx:9, cy:8, r:3}], ["path", {d:"M3 21v-2a7 7 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M21 21v-2a6 6 0 0 0-3-5"}]]],
+    ["devices", "Devices", [["rect", {x:3, y:4, width:18, height:13, rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
+    ["keys", "Connect a device", [["path", {d:"M10 15H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M5 19h8m-4-4v4m9-7v8m-4-4h8"}]]],
+    ["policy", "Access policy", [["path", {d:"M12 22c5-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 3 8 8 10Z M9 12l2 2 4-4"}]]],
+    ["gateway", "Tailscale gateway", [["path", {d:"M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"}]]],
+    ["settings", "Settings", [["path", {d:"M4 7h16M4 17h16"}], ["circle", {cx:9, cy:7, r:3}], ["circle", {cx:15, cy:17, r:3}]]]
+  ];
   var nativeFetch = window.fetch.bind(window);
   window.fetch = async function (input, options) {
+    var requestView = activeView;
     var url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, window.location.href);
     var method = ((options && options.method) || input.method || "GET").toUpperCase();
     if (url.origin === window.location.origin && url.pathname.startsWith("/web/api/") && !["GET", "HEAD", "OPTIONS"].includes(method)) {
@@ -15,7 +26,7 @@
     var response = await nativeFetch(input, options);
     if (response.ok && method === "POST" && url.origin === window.location.origin && url.pathname === "/web/api/v1/preauthkey" && !window.location.pathname.endsWith("/keys.html")) {
       response.clone().json().then(function (data) {
-        if (data.preAuthKey && data.preAuthKey.key) showCreatedKey(data.preAuthKey);
+        if (requestView === activeView && data.preAuthKey && data.preAuthKey.key) showCreatedKey(data.preAuthKey);
       }).catch(function () { /* The caller handles request failures. */ });
     }
     return response;
@@ -30,8 +41,19 @@
     var response = await window.fetch("/web" + path, options);
     var data;
     try { data = await response.json(); } catch (_) { data = {}; }
-    if (!response.ok) throw new Error(data.message || "Request failed (HTTP " + response.status + ")");
+    if (response.redirected && new URL(response.url).pathname.startsWith("/login")) {
+      throw new Error("The session expired. Reload the page to sign in again.");
+    }
+    if (!response.ok) { var failure = new Error(data.message || "Request failed (HTTP " + response.status + ")");failure.status = response.status;throw failure; }
     return data;
+  }
+
+  function packageInfo() {
+    if (!packageInfoRequest) packageInfoRequest = api("/api/v1/package/info").catch(function (error) {
+      packageInfoRequest = null;
+      throw error;
+    });
+    return packageInfoRequest;
   }
 
   function element(tag, className, text) {
@@ -158,8 +180,9 @@
     table.appendChild(body);wrap.appendChild(table);return wrap;
   }
 
-  function message(text, error) {
-    var node = document.getElementById("message");
+  function message(text, error, root) {
+    var node = (root || document).querySelector("#message");
+    if (!node) return;
     node.textContent = text;node.className = "pkg-notice" + (error ? " pkg-error" : "");node.hidden = !text;
   }
 
@@ -194,29 +217,225 @@
   function stored(name, fallback) { try { return localStorage.getItem(name) || fallback; } catch (_) { return fallback; } }
   function remember(name, value) { try { localStorage.setItem(name, value); } catch (_) { /* Private browsing can disable storage. */ } }
   function theme(value) {
+    if (!["light", "dark", "system"].includes(value)) value = "light";
     remember("headscale-package-theme", value);
     document.documentElement.dataset.theme = value === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : value;
+    document.querySelectorAll(".pkg-theme input").forEach(function (input) { input.checked = input.value === value; });
+    var setting = activeView && activeView.main.querySelector("#theme");
+    if (setting) setting.value = value;
   }
   theme(stored("headscale-package-theme", "light"));
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { if (stored("headscale-package-theme", "light") === "system") theme("system"); });
 
-  function navigation() {
-    var sidebar = document.querySelector(".pkg-sidebar");if (!sidebar) return;
-    var brand = element("a", "pkg-brand", "Headscale");brand.href = "/web/users.html";
-    var nav = element("nav");nav.setAttribute("aria-label", "Main navigation");
-    var current = window.location.pathname.replace(/\/$/, "");
-    if (["/web", "/web/index.html", "/web/users"].includes(current)) current = "/web/users.html";
-    [["users", "Users"], ["devices", "Devices"], ["keys", "Enrollment keys"], ["gateway", "Tailscale gateway"], ["settings", "Settings"]].forEach(function (entry) {
-      var link = element("a", "", entry[1]);link.href = "/web/" + entry[0] + ".html";
-      if (current === new URL(link.href).pathname) link.setAttribute("aria-current", "page");nav.appendChild(link);
+  function icon(shapes) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    Object.entries({viewBox:"0 0 24 24", fill:"none", stroke:"currentColor", "stroke-width":"1.8", "stroke-linecap":"round", "stroke-linejoin":"round", "aria-hidden":"true", focusable:"false"}).forEach(function (entry) { svg.setAttribute(entry[0], entry[1]); });
+    shapes.forEach(function (shape) { var part = document.createElementNS(ns, shape[0]);Object.entries(shape[1]).forEach(function (entry) { part.setAttribute(entry[0], entry[1]); });svg.appendChild(part); });
+    return svg;
+  }
+
+  function route(url) {
+    if (url.origin !== location.origin) return null;
+    var value = url.pathname.replace(/\/$/, "");
+    if (["/web", "/web/index.html", "/web/users"].includes(value)) return "users";
+    var entry = pages.find(function (item) { return value === "/web/" + item[0] + ".html"; });
+    return entry ? entry[0] : null;
+  }
+
+  function updateNavigation(name) {
+    document.querySelectorAll(".pkg-sidebar nav a").forEach(function (link) {
+      if (route(new URL(link.href)) === name) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
     });
-    sidebar.replaceChildren(brand, nav);
-    var skip = element("a", "pkg-skip-link", "Skip to content");skip.href = "#main-content";
-    var main = document.querySelector(".pkg-main");if (main) { main.id = "main-content";main.tabIndex = -1;document.body.prepend(skip); }
+  }
+
+  function decorate(main) {
+    main.id = "main-content";main.tabIndex = -1;
+    var heading = main.querySelector(":scope > h1");
+    if (!heading) return;
+    var description = heading.nextElementSibling, mast = element("header", "pkg-mast");
+    var title = element("div", "pkg-mast-title");
+    heading.before(mast);mast.appendChild(title);title.appendChild(heading);
+    if (description && description.matches("p.pkg-muted")) title.appendChild(description);
+  }
+
+  function mount(view) {
+    var init = pageFactories.get(view.name);
+    if (view.ready || !init) return view.ready;
+    var ui = Object.create(window.HeadscalePackage);
+    ui.api = function (path, options) {
+      if (view.controller.signal.aborted) return Promise.reject(new DOMException("Page changed", "AbortError"));
+      options = Object.assign({}, options);
+      if (["GET", "HEAD"].includes((options.method || "GET").toUpperCase())) options.signal = view.controller.signal;
+      return api(path, options);
+    };
+    ui.message = function (value, failed) { if (!view.controller.signal.aborted) message(value, failed, view.main); };
+    ui.showCreatedKey = function (key) { if (view === activeView) showCreatedKey(key); };
+    ui.formDialog = function () { if (view === activeView) return formDialog.apply(null, arguments); };
+    view.ready = Promise.resolve(init(ui, {
+      root: view.main,
+      get url() { return view.url; },
+      id: function (id) { return view.main.querySelector("#" + CSS.escape(id)); },
+      every: function (callback, ms) {
+        var interval = window.setInterval(callback, ms);
+        view.controller.signal.addEventListener("abort", function () { clearInterval(interval); }, {once: true});
+      },
+      guard: function (isDirty) { view.isDirty = isDirty; },
+      replaceUrl: function (url) {
+        if (view !== activeView) return;
+        history.replaceState(history.state, "", url);view.url = new URL(url, location.href);
+      }
+    }));
+    return view.ready;
+  }
+
+  function register(name, init) {
+    pageFactories.set(name, init);
+    if (activeView && activeView.name === name) mount(activeView);
+  }
+
+  function loadScript(name) {
+    if (pageFactories.has(name)) return Promise.resolve();
+    if (!loadedScripts.has(name)) {
+      loadedScripts.set(name, new Promise(function (resolve, reject) {
+        var script = element("script");script.src = "/web/" + name + ".js";
+        script.addEventListener("load", resolve, {once:true});script.addEventListener("error", reject, {once:true});document.head.appendChild(script);
+      }).catch(function (error) { loadedScripts.delete(name);throw error; }));
+    }
+    return loadedScripts.get(name);
+  }
+
+  function prepare(main, url, position) {
+    decorate(main);
+    return {main: main, url: url, name: route(url), position: position, controller: new AbortController()};
+  }
+
+  function activate(view) {
+    var previous = activeView;
+    if (previous) {
+      savedScroll.set(previous.position, window.scrollY);
+      previous.controller.abort();
+      document.querySelectorAll("dialog.pkg-dialog[open]").forEach(function (dialog) { dialog.close(); });
+      previous.main.replaceWith(view.main);
+    }
+    activeView = view;
+    updateNavigation(view.name);mount(view);
+  }
+
+  async function visit(url, position, fromHistory) {
+    if (pendingNavigation) pendingNavigation.abort();
+    var controller = new AbortController();pendingNavigation = controller;
+    var name = route(url), navigationRail = document.querySelector(".pkg-sidebar nav");
+    var alreadyDirty = activeView.isDirty && activeView.isDirty();
+    navigationRail.setAttribute("aria-busy", "true");
+    try {
+      var fetchUrl = new URL(url);fetchUrl.hash = "";
+      var response = await nativeFetch(fetchUrl, {credentials: "same-origin", signal: controller.signal});
+      if (!response.ok || response.redirected) throw new Error("View unavailable");
+      var doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      var main = doc.querySelector("main.pkg-main");
+      if (!main) throw new Error("View unavailable");
+      await loadScript(name);
+      if (controller.signal.aborted) return;
+      var view = prepare(main, url, position);
+      controller.signal.addEventListener("abort", function () { view.controller.abort(); }, {once: true});
+      await mount(view);
+      if (controller.signal.aborted) return;
+      if (!alreadyDirty && !mayLeave()) {
+        controller.abort();
+        if (fromHistory) restoreHistory(position);
+        return;
+      }
+      if (!fromHistory) { savedScroll.delete(position);history.pushState({headscalePosition: position}, "", url); }
+      document.title = doc.title;
+      activate(view);
+      var anchor = url.hash && document.getElementById(url.hash.slice(1));
+      if (anchor) anchor.scrollIntoView();else window.scrollTo(0, fromHistory ? savedScroll.get(position) || 0 : 0);
+      main.focus({preventScroll:true});
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (fromHistory) window.location.reload();else window.location.assign(url);
+      }
+    } finally {
+      if (pendingNavigation === controller) { pendingNavigation = null;navigationRail.removeAttribute("aria-busy"); }
+    }
+  }
+
+  function mayLeave() {
+    return !activeView.isDirty || !activeView.isDirty() || window.confirm("Leave this page and discard its policy draft?");
+  }
+
+  function restoreHistory(position) {
+    if (Number.isInteger(position) && position !== activeView.position) { reversingHistory = true;history.go(activeView.position - position); }
+    else history.pushState({headscalePosition: activeView.position}, "", activeView.url);
+  }
+
+  function navigation() {
+    var sidebar = document.querySelector(".pkg-sidebar"), main = document.querySelector(".pkg-main");
+    var initial = new URL(location.href);
+    if (!sidebar || !main || !route(initial)) return;
+    var brand = element("a", "pkg-brand");brand.href = "/web/users.html";
+    var mark = element("span", "pkg-mark");
+    mark.appendChild(icon([["circle", {cx:6,cy:6,r:2}], ["circle", {cx:18,cy:6,r:2}], ["circle", {cx:12,cy:18,r:2}], ["path", {d:"M8 6h8m-9 2 4 8m6-8-4 8"}]]));
+    brand.append(mark, document.createTextNode("Headscale"));
+    var nav = element("nav");nav.setAttribute("aria-label", "Main navigation");
+    pages.forEach(function (entry) {
+      var link = element("a");link.href = "/web/" + entry[0] + ".html";
+      link.append(icon(entry[2]), element("span", "", entry[1]));nav.appendChild(link);
+    });
+    var modes = element("fieldset", "pkg-theme");modes.setAttribute("aria-label", "Color mode");
+    [["light", "Light", [["circle", {cx:12,cy:12,r:4}], ["path", {d:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"}]]],
+     ["system", "System", [["rect", {x:3,y:4,width:18,height:13,rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
+     ["dark", "Dark", [["path", {d:"M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"}]]]].forEach(function (entry) {
+      var label = element("label"), input = element("input"), badge = element("span");
+      label.title = entry[1];input.type = "radio";input.name = "headscale-color-mode";input.value = entry[0];input.setAttribute("aria-label", entry[1]);
+      input.addEventListener("change", function () { theme(input.value); });badge.appendChild(icon(entry[2]));label.append(input, badge);modes.appendChild(label);
+    });
+    sidebar.replaceChildren(brand, nav, modes);
+    var skip = element("a", "pkg-skip-link", "Skip to content");skip.href = "#main-content";document.body.prepend(skip);
+    var column = element("div", "pkg-page"), footer = element("footer", "pkg-footer");
+    var versions = element("div", "pkg-footer-inner");footer.setAttribute("aria-label", "Versions");footer.appendChild(versions);
+    main.before(column);column.append(main, footer);
+    packageInfo().then(function (info) {
+      [["Package", info.version], ["Headscale", info.headscaleVersion], ["Upstream UI", info.upstreamUiVersion]].forEach(function (entry) {
+        if (!entry[1]) return;
+        var item = element("span");item.append(document.createTextNode(entry[0] + " "), element("b", "", entry[1]));versions.appendChild(item);
+      });
+    }).catch(function () { /* The versions remain available in Settings after retrying. */ });
+    var position = Number.isInteger(history.state && history.state.headscalePosition) ? history.state.headscalePosition : 0;
+    history.replaceState({headscalePosition: position}, "", initial);
+    history.scrollRestoration = "manual";
+    activate(prepare(main, initial, position));theme(stored("headscale-package-theme", "light"));
+
+    document.addEventListener("click", function (event) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+      var link = event.target.closest("a[href]");
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      var url = new URL(link.href);
+      if (!route(url) || (url.hash && url.pathname === location.pathname && url.search === location.search)) return;
+      event.preventDefault();
+      if (url.href === location.href || !mayLeave()) return;
+      visit(url, activeView.position + 1, false);
+    });
+    window.addEventListener("popstate", function (event) {
+      if (reversingHistory) { reversingHistory = false;return; }
+      var url = new URL(location.href), position = event.state && event.state.headscalePosition;
+      if (!route(url)) { location.reload();return; }
+      if (url.pathname === activeView.url.pathname && url.search === activeView.url.search) { activeView.url = url;return; }
+      if (!mayLeave()) {
+        restoreHistory(position);
+        return;
+      }
+      visit(url, Number.isInteger(position) ? position : activeView.position, true);
+    });
+    window.addEventListener("beforeunload", function (event) {
+      if (activeView.isDirty && activeView.isDirty()) { event.preventDefault();event.returnValue = ""; }
+    });
   }
 
   window.HeadscalePackage = { api: api, element: element, userName: userName, copy: copy, showCreatedKey: showCreatedKey,
     date: date, keyState: keyState, keyTable: keyTable, message: message, formDialog: formDialog,
-    stored: stored, remember: remember, theme: theme };
+    stored: stored, remember: remember, theme: theme, register: register, packageInfo: packageInfo };
   navigation();
 })();

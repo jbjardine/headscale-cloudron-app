@@ -1,8 +1,8 @@
-(function () {
+window.HeadscalePackage.register("users", function (ui, page) {
   "use strict";
-  var ui = window.HeadscalePackage, $ = function (id) { return document.getElementById(id); };
+  var $ = page.id;
   var users = [], nodes = [], keys = [], expanded = new Set(), loading = 0;
-  var selected = new URLSearchParams(location.search).get("user");if (selected) expanded.add(selected);
+  var selected = page.url.searchParams.get("user");if (selected) expanded.add(selected);
   function userId(item) { return String((item.user || {}).id || ""); }
   function link(text, href) { var node = ui.element("a", "pkg-button", text);node.href = href;return node; }
   function fact(list, label, value) { list.append(ui.element("dt", "", label), ui.element("dd", "", value)); }
@@ -65,5 +65,5 @@
       var data = await ui.api("/api/v1/user", {method: "POST", body: values});expanded.add(String(data.user.id));await load();ui.message("User created.");
     });
   });
-  load();
-})();
+  return load();
+});

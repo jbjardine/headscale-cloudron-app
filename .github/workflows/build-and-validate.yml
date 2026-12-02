@@ -177,6 +177,7 @@ jobs:
           npm ci --prefix tests/browser
           npx --prefix tests/browser playwright install --with-deps chromium
           node tests/browser/smoke.cjs headscale-cloudron-app:candidate
+          node tests/browser/policy-smoke.cjs headscale-cloudron-app:candidate
 
       - name: Save UI screenshots
         if: always()

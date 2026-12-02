@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.8-2 - 2026-12-02
+
+- Guide users through connecting a device and put enrollment keys under advanced options.
+- Use one green Carbone-inspired shell, in-page navigation and a version footer across the console.
+- Manage access groups, connection rules, Tailscale SSH and route approvals from the protected UI.
+- Preview and validate policy edits before applying them, with a restorable copy of the prior file.
+- Cover the policy editor with browser tests in CI and the release pipeline.
+
 ## 0.29.8-1 - 2026-12-01
 
 - Update the official Tailscale gateway SDK to 1.104.7. Bump upstream Headscale to 0.29.8. Rebuild for updated alpine:3.24 digest.

@@ -10,6 +10,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from gateway_settings import GatewayManager
+from policy_settings import PolicyManager, RouteManager, SettingsError, safe_json_loads
 
 
 HEADSCALE_API_URL = os.environ.get("HEADSCALE_API_URL", "http://127.0.0.1:8081").rstrip("/")
@@ -62,11 +63,11 @@ def package_info():
             "upstreamUiVersion": os.environ.get("HEADSCALE_UI_VERSION", "unknown")}
 
 
-def server_api(method, path, payload=None):
+def server_api(method, path, payload=None, timeout=30):
     request = urllib.request.Request(HEADSCALE_API_URL + path,
         data=json.dumps(payload).encode() if payload is not None else None,
         headers={"Authorization": "Bearer " + read_api_key(), "Content-Type": "application/json"}, method=method)
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.load(response)
 
 
@@ -256,6 +257,33 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
             except OSError:
                 self.send_text_response(503, "Gateway settings or Headscale API are unavailable")
             return
+        package_path = request_path.rstrip("/")
+        if package_path in ("/api/v1/package/policy", "/api/v1/package/policy/preview",
+                            "/api/v1/package/policy/restore", "/api/v1/package/routes"):
+            try:
+                if package_path == "/api/v1/package/policy" and self.command in ("GET", "HEAD"):
+                    result = self.server.policy.public()
+                elif package_path == "/api/v1/package/policy" and self.command == "PUT":
+                    result = self.server.policy.save(safe_json_loads(body or b"{}"))
+                elif package_path == "/api/v1/package/policy/preview" and self.command == "POST":
+                    result = self.server.policy.preview(safe_json_loads(body or b"{}"))
+                elif package_path == "/api/v1/package/policy/restore" and self.command == "POST":
+                    result = self.server.policy.restore(safe_json_loads(body or b"{}"))
+                elif package_path == "/api/v1/package/routes" and self.command in ("GET", "HEAD"):
+                    result = self.server.routes.public()
+                elif package_path == "/api/v1/package/routes" and self.command == "PUT":
+                    result = self.server.routes.save(json.loads(body or b"{}"))
+                else:
+                    self.send_text_response(405, "Method not allowed")
+                    return
+                self.send_json_response(200, result)
+            except SettingsError as error:
+                self.send_text_response(error.status, str(error))
+            except (ValueError, TypeError, UnicodeDecodeError):
+                self.send_text_response(400, "Invalid request")
+            except (OSError, urllib.error.URLError):
+                self.send_text_response(503, "Headscale settings are unavailable")
+            return
         headers = {
             "Accept": self.headers.get("Accept", "application/json"),
             "Authorization": "Bearer %s" % api_key,
@@ -367,6 +395,8 @@ def main():
     server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), HeadscaleUiProxyHandler)
     server.gateway = GatewayManager(server_api, APP_ORIGIN, api_url=HEADSCALE_API_URL, api_key_file=API_KEY_FILE)
     server.gateway.start()
+    server.policy = PolicyManager(server_api)
+    server.routes = RouteManager(server_api)
     print("Headscale UI API proxy listening on %s:%s" % (LISTEN_HOST, LISTEN_PORT))
     try:
         server.serve_forever()

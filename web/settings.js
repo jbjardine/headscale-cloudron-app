@@ -1,6 +1,6 @@
-(function () {
+window.HeadscalePackage.register("settings", function (ui, page) {
   "use strict";
-  var ui = window.HeadscalePackage, $ = function (id) { return document.getElementById(id); };
+  var $ = page.id;
   $("login-server").value = location.origin;$("theme").value = ui.stored("headscale-package-theme", "light");
   $("theme").addEventListener("change", function () { ui.theme($("theme").value); });
   async function connection() {
@@ -12,10 +12,10 @@
     finally { $("test-connection").disabled = false; }
   }
   $("test-connection").addEventListener("click", connection);
-  ui.api("/api/v1/package/info").then(function (data) {
+  var versions = ui.packageInfo().then(function (data) {
     $("versions").replaceChildren();[["App package", data.version], ["Headscale", data.headscaleVersion], ["Upstream UI", data.upstreamUiVersion]].forEach(function (entry) {
       $("versions").append(ui.element("dt", "", entry[0]), ui.element("dd", "", entry[1] || "Unknown"));
     });
   }).catch(function (error) { $("versions").textContent = "Versions unavailable";ui.message(error.message, true); });
-  connection();
-})();
+  return Promise.all([versions, connection()]);
+});
