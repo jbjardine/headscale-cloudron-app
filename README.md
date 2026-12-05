@@ -46,6 +46,8 @@ Users, Devices, Connect a device, Access policy, Tailscale gateway and Settings 
 
 For an optional dedicated Cloudron console with its own **Require VPN** setting, see the [separate console installation guide](docs/console-separee.md). The existing single-app behavior remains the default.
 
+> Before enabling split mode, verify that the console hostname resolves, HTTPS works, and you can reach Cloudron sign-in from an authorized network. If any check fails, stop and keep the existing setup. After the coordination app restarts in split mode, `/web/` on the coordination hostname no longer serves the console.
+
 Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode is available in the navigation. Leaving an unsaved policy draft prompts for confirmation.
 
 Open **Access policy** to manage local groups, grants, ACLs and Tailscale SSH rules. Choose who can connect, which devices they can reach and the service or system account to allow. Policy selectors and legacy ACL creation are available under **Advanced options**. Review the draft before applying it. The editor uses the active policy file and keeps an exact copy of the previous version for restoration. Applying or restoring a policy briefly restarts Headscale. The preview also shows formatting and comment changes from saving the file as JSON. If you are switching from the default allow-all policy to explicit rules, include the management flows you rely on.

@@ -35,7 +35,13 @@ cat > /app/data/admin-console.json <<'EOF'
 EOF
 ```
 
-Redémarrez cette app. Dans le terminal de **Headscale de coordination**, créez `/app/data/admin-split.json` avec l’adresse principale de la console.
+Redémarrez **Headscale Console**, puis vérifiez son accès **avant d’activer la séparation** :
+
+- Depuis un réseau autorisé, vérifiez que le nom de la nouvelle console résout et que le navigateur accepte son certificat HTTPS sans avertissement.
+- Ouvrez son adresse dans une fenêtre privée et vérifiez que Cloudron vous demande de vous connecter. À ce stade, le but est de vérifier l’accès à Cloudron, pas encore le fonctionnement complet de la console.
+- Si l’un des contrôles échoue, arrêtez-vous ici. Ne créez pas `admin-split.json` : la console actuelle doit rester accessible.
+
+Une fois ces contrôles passés, créez `/app/data/admin-split.json` dans le terminal de **Headscale de coordination**, avec l’adresse principale de la nouvelle console. Au redémarrage de l’app de coordination, `/web/` ne servira plus l’interface sur l’ancienne adresse.
 
 ```sh
 cat > /app/data/admin-split.json <<'EOF'
