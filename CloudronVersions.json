@@ -1,6 +1,64 @@
 {
   "stable": true,
   "versions": {
+    "0.29.8-4": {
+      "manifest": {
+        "id": "io.github.jbjardine.headscale-cloudron-app",
+        "title": "Headscale",
+        "author": "Headscale authors",
+        "description": "Run Headscale, a self-hosted Tailscale coordination server, on Cloudron. Connect devices with a guided setup, optional OIDC sign-in or enrollment keys. Manage groups, network and SSH rules, and route approvals from the web console. Cloudron sign-in protects administration. Includes an optional DERP relay and a Tailscale gateway for selected services. Use a separate console with optional native Cloudron VPN protection for administration.",
+        "tagline": "Self-hosted Tailscale control server with a web UI",
+        "manifestVersion": 2,
+        "version": "0.29.8-4",
+        "upstreamVersion": "0.29.8",
+        "website": "https://headscale.net/",
+        "contactEmail": "jbjardine@users.noreply.github.com",
+        "healthCheckPath": "/health",
+        "httpPort": 8080,
+        "configurePath": "/web",
+        "iconUrl": "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/icon.png",
+        "tags": [
+          "vpn",
+          "tailscale",
+          "networking"
+        ],
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/devices.png",
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/connect-device.png",
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/screenshots/ssh-access.png"
+        ],
+        "minBoxVersion": "9.1.0",
+        "packagerName": "jbjardine",
+        "packagerUrl": "https://github.com/jbjardine/headscale-cloudron-app",
+        "postInstallMessage": "Headscale is ready. Open Configure for the Cloudron-protected console. Use Connect a device for guided setup. When OIDC is configured in Headscale, users can sign in and confirm enrollment in their browser. Enrollment keys are under Advanced options. The optional gateway and DERP are disabled by default.",
+        "addons": {
+          "localstorage": {
+            "sqlite": {
+              "paths": [
+                "/app/data/db.sqlite"
+              ]
+            }
+          },
+          "proxyAuth": {
+            "path": "/web"
+          }
+        },
+        "capabilities": [],
+        "udpPorts": {
+          "DERP_PORT": {
+            "title": "DERP STUN Port",
+            "description": "UDP port for embedded DERP STUN (optional)",
+            "defaultValue": 3479,
+            "containerPort": 3478
+          }
+        },
+        "changelog": "- Update the official Tailscale gateway SDK to 1.106.4. Move base image to Alpine 3.25.",
+        "dockerImage": "ghcr.io/jbjardine/headscale-cloudron-app:v0.29.8-4"
+      },
+      "creationDate": "Mon, 07 Dec 2026 00:00:00 GMT",
+      "ts": "Mon, 07 Dec 2026 00:00:00 GMT",
+      "publishState": "published"
+    },
     "0.29.8-3": {
       "manifest": {
         "id": "io.github.jbjardine.headscale-cloudron-app",

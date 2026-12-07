@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.8-4 - 2026-12-07
+
+- Update the official Tailscale gateway SDK to 1.106.4. Move base image to Alpine 3.25.
+
 ## 0.29.8-3 - 2026-12-02
 
 - Add an optional separate Cloudron administration console with native VPN protection. Keep device coordination and enrollment accessible on the Headscale address.

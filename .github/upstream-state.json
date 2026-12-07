@@ -3,8 +3,8 @@
   "headscale_sha256": "4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b",
   "headscale_ui_version": "2026.03.17",
   "headscale_ui_sha256": "e959dde83569233a8643917e5c58f596b433709556b86f9e998c729d01a6cb29",
-  "tailscale_version": "1.104.7",
-  "alpine_tag": "3.24",
-  "alpine_digest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
-  "updated_at": "2026-12-02T15:47:22.028976+00:00"
+  "tailscale_version": "1.106.4",
+  "alpine_tag": "3.25",
+  "alpine_digest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
+  "updated_at": "2026-12-07T03:23:55.841499+00:00"
 }

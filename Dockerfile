@@ -11,7 +11,7 @@ RUN --mount=type=bind,source=gateway,target=/src,readonly --mount=type=secret,id
     CGO_ENABLED=0 go build -trimpath -o /out/headscale-gateway . && \
     CGO_ENABLED=0 go build -trimpath -o /out/headscale-hujson /tmp/policy_hujson.go
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 ENV HEADSCALE_VERSION=0.29.8 \
     HEADSCALE_SHA256=4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b \

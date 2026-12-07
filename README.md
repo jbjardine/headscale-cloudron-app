@@ -138,8 +138,8 @@ The current package tracks:
 
 - Headscale `0.29.8`
 - Headscale UI `2026.03.17`
-- Tailscale gateway SDK `1.104.7`
-- Alpine `3.24`
+- Tailscale gateway SDK `1.106.4`
+- Alpine `3.25`
 
 The preparation job freezes tracked source files and generated release notes before any updated dependency code runs. A separate build job exports the image before running it. Validation and publication each download those original artifacts by immutable IDs and verify their SHA256 digests and Docker image identity. Go SDK tests run inside a container with read-only sources, isolated caches and no host credentials or Docker socket. All preparation/build/test jobs have read permissions and no persisted checkout credentials. Only the publishing job has write permissions; it uses a helper from the reviewed base commit to handle release inputs as data and copy the allowed release files. The public source archive also comes from the original snapshot. Automatic publication stops before pushing an image if `main` has advanced during validation. Manual GHCR publishing uses the same build, validation and artifact checks.
 
