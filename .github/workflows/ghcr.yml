@@ -47,7 +47,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Checkout trusted workflow base
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -56,7 +56,7 @@ jobs:
         run: install -m 644 scripts/publication_bundle.py "$RUNNER_TEMP/publication_bundle.py"
 
       - name: Checkout tag
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.ref.outputs.tag }}
           persist-credentials: false
