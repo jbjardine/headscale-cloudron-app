@@ -79,6 +79,7 @@ jobs:
 
       - name: Run regression tests
         run: |
+          python3 -B .github/test_maintain.py
           python3 -m unittest discover -s tests -v
           for script in web/*.js; do node --check "$script"; done
           cd gateway

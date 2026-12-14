@@ -81,6 +81,13 @@ def tailscale_latest():
     return {"version": version, "go_version": require_match("Go version", match[1], HEADSCALE_VERSION_RE)}
 
 
+def gateway_go_version(module, required):
+    current = re.search(r"^go ([0-9.]+)$", module, re.MULTILINE)
+    if not current:
+        raise SystemExit("Missing gateway Go version")
+    return max(current[1], required, key=lambda version: tuple(map(int, version.split("."))))
+
+
 def refuse_downgrade(label, current, candidate):
     if tuple(map(int, candidate.split("."))) < tuple(map(int, current.split("."))):
         raise SystemExit(f"Refusing to downgrade {label} from {current} to {candidate}")
@@ -348,9 +355,10 @@ def main():
 
     if tailscale["version"] != current_tailscale:
         reasons.append(f"Update the official Tailscale gateway SDK to {tailscale['version']}.")
-        subprocess.run(["go", "mod", "edit", f"-require=tailscale.com@v{tailscale['version']}", f"-go={tailscale['go_version']}"], cwd=GATEWAY, check=True)
+        builder = gateway_go_version(gateway_module, tailscale["go_version"])
+        subprocess.run(["go", "mod", "edit", f"-require=tailscale.com@v{tailscale['version']}", f"-go={builder}"], cwd=GATEWAY, check=True)
         go_mod_tidy()
-        new_docker_text = re.sub(r"^FROM golang:\S+ AS gateway-build$", f"FROM golang:{tailscale['go_version']}-alpine AS gateway-build", new_docker_text, flags=re.MULTILINE)
+        new_docker_text = re.sub(r"^FROM golang:\S+ AS gateway-build$", f"FROM golang:{builder}-alpine AS gateway-build", new_docker_text, flags=re.MULTILINE)
 
     if headscale["version"] != current["headscale_version"]:
         target_headscale_version = headscale["version"]
