@@ -172,6 +172,8 @@ jobs:
     permissions:
       contents: write
       packages: write
+      pull-requests: write
+      actions: write
     env:
       GH_REPO: ${{ github.repository }}
 
@@ -267,6 +269,7 @@ jobs:
               exit 1
             fi
             git commit -m "Publie automatiquement ${RELEASE_TAG}"
+            bash .github/catalog-pr.sh "$RELEASE_TAG" ci.yml
           fi
 
           if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
@@ -280,7 +283,7 @@ jobs:
             git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
           fi
 
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --atomic origin HEAD:main "refs/tags/${RELEASE_TAG}"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "refs/tags/${RELEASE_TAG}"
 
       - name: Publish latest after the catalog commit
         if: needs.prepare.outputs.needs_image == 'true'

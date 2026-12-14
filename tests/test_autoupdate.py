@@ -13,6 +13,11 @@ spec.loader.exec_module(updater)
 
 
 class AutoupdateTests(unittest.TestCase):
+    def test_gateway_update_keeps_the_newer_toolchain(self):
+        module = "module example.test\n\ngo 1.27.5\n"
+        self.assertEqual(updater.gateway_go_version(module, "1.27.4"), "1.27.5")
+        self.assertEqual(updater.gateway_go_version(module, "1.27.10"), "1.27.10")
+
     def test_version_numbers_do_not_collide_and_downgrades_stop(self):
         self.assertEqual(updater.next_package_version("0.29.4-1", "0.29.4", {"0.29.4-2": {}}), "0.29.4-3")
         self.assertEqual(updater.next_package_version("0.29.4-1", "0.30.0", {}), "0.30.0-1")
