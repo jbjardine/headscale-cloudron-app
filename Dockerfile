@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.27.4-alpine AS gateway-build
+FROM golang:1.27.5-alpine AS gateway-build
 WORKDIR /src
 COPY gateway/go.mod gateway/go.sum ./
 COPY policy_hujson.go /tmp/policy_hujson.go
