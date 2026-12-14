@@ -172,7 +172,6 @@ jobs:
     permissions:
       contents: write
       packages: write
-      pull-requests: write
       actions: write
     env:
       GH_REPO: ${{ github.repository }}
@@ -269,7 +268,7 @@ jobs:
               exit 1
             fi
             git commit -m "Publie automatiquement ${RELEASE_TAG}"
-            bash .github/catalog-pr.sh "$RELEASE_TAG" ci.yml
+            bash .github/publish-catalog.sh "$RELEASE_TAG" ci.yml
           fi
 
           if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
