@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'release/catalog-*'
   pull_request:
   workflow_dispatch:
 
