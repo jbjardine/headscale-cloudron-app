@@ -83,6 +83,11 @@ class ReleasePublicationTests(unittest.TestCase):
         self.assertIn('"containerd-snapshotter":true', ci)
         self.assertIn('scripts/test_image_roundtrip.sh headscale-cloudron-app:ci', ci)
 
+    def test_older_release_snapshot_can_lint_without_new_config(self):
+        workflow = (ROOT / '.github/workflows/build-and-validate.yml').read_text()
+        self.assertIn('if [ -f .github/actionlint.yaml ]; then', workflow)
+        self.assertIn('"${lint_config[@]}" .github/workflows/*.yml', workflow)
+
     def test_release_checks_use_eligible_push_and_limited_token(self):
         script = (ROOT / '.github/publish-catalog.sh').read_text()
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
