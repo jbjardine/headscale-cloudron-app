@@ -17,6 +17,7 @@ permissions:
 concurrency:
   group: headscale-release-publication
   cancel-in-progress: false
+  queue: max
 
 env:
   IMAGE_NAME: ghcr.io/jbjardine/headscale-cloudron-app
@@ -96,6 +97,12 @@ jobs:
       packages: write
 
     steps:
+      - name: Set up manifest-preserving Docker image store
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+        with:
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+
       - name: Checkout trusted workflow base
         uses: actions/checkout@v7
         with:

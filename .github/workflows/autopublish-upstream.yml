@@ -12,6 +12,7 @@ permissions:
 concurrency:
   group: headscale-release-publication
   cancel-in-progress: false
+  queue: max
 
 env:
   IMAGE_NAME: ghcr.io/jbjardine/headscale-cloudron-app
@@ -177,6 +178,12 @@ jobs:
       GH_REPO: ${{ github.repository }}
 
     steps:
+      - name: Set up manifest-preserving Docker image store
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+        with:
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+
       - name: Confirm main still matches the validated base
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

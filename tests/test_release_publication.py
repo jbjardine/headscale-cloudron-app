@@ -71,6 +71,18 @@ class ReleasePublicationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'refusing catalog update'):
                 publish_image.publish(IMAGE, 'v1.2.3-1', CANDIDATE)
 
+    def test_publisher_stores_preserve_manifest_and_queue_releases(self):
+        workflows = ROOT / '.github/workflows'
+        for name in ('autopublish-upstream.yml', 'ghcr.yml'):
+            content = (workflows / name).read_text()
+            self.assertIn('queue: max', content)
+            self.assertIn('"containerd-snapshotter":true', content.split('  publish:\n', 1)[1])
+        build = (workflows / 'build-and-validate.yml').read_text()
+        self.assertEqual(build.count('"containerd-snapshotter":true'), 2)
+        ci = (workflows / 'ci.yml').read_text()
+        self.assertIn('"containerd-snapshotter":true', ci)
+        self.assertIn('scripts/test_image_roundtrip.sh headscale-cloudron-app:ci', ci)
+
     def test_release_checks_use_eligible_push_and_limited_token(self):
         script = (ROOT / '.github/publish-catalog.sh').read_text()
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
