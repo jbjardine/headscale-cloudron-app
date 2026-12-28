@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: headscale-release-publication
+  cancel-in-progress: false
+  queue: max
+
 env:
   IMAGE_NAME: ghcr.io/jbjardine/headscale-cloudron-app
 
@@ -92,6 +97,18 @@ jobs:
       packages: write
 
     steps:
+      - name: Set up manifest-preserving Docker image store
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+        with:
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+
+      - name: Checkout trusted workflow base
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - name: Download original built image by immutable artifact ID
         uses: actions/download-artifact@v8
         with:
@@ -130,7 +147,6 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
-          docker tag headscale-cloudron-app:candidate "${IMAGE_NAME}:${RELEASE_TAG}"
-          docker push "${IMAGE_NAME}:${RELEASE_TAG}"
+          python3 scripts/publish_image.py "$IMAGE_NAME" "$RELEASE_TAG" "$RUNNER_TEMP/headscale-release-image/image.tar"
           docker tag headscale-cloudron-app:candidate "${IMAGE_NAME}:latest"
           docker push "${IMAGE_NAME}:latest"
