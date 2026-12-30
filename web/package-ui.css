@@ -207,3 +207,13 @@
   .pkg-policy-port { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .pkg-button { transition: none; } }
+
+.pkg-policy-selected .pkg-policy-unknown { border-style: dashed; border-color: #b75b46; }
+
+.pkg-derp-advanced { margin-top: 10px; }
+.pkg-derp-advanced > summary { cursor: pointer; font-weight: 700; }
+.pkg-derp-advanced > summary .pkg-muted { margin-left: 8px; font-size: 13px; font-weight: 400; }
+.pkg-transfer select { display: block; width: 100%; min-height: 44px; border: 1px solid var(--pkg-border); border-radius: 7px; padding: 10px 12px; background: var(--pkg-card); color: var(--pkg-ink); }
+.pkg-transfer select:focus { outline: 3px solid #99cdbb; outline-offset: 2px; }
+.pkg-transfer-refs { border-left: 4px solid #b75b46; padding: 2px 14px; margin: 16px 0; font-size: 14px; }
+.pkg-transfer-refs ul { margin: 8px 0; padding-left: 22px; overflow-wrap: anywhere; }

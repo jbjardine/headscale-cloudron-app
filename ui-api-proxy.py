@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import yaml
 
+from derp_settings import RelayManager
 from gateway_settings import GatewayManager
 from policy_settings import PolicyManager, RouteManager, SettingsError, safe_json_loads
 
@@ -281,7 +282,8 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
             return
         package_path = request_path.rstrip("/")
         if package_path in ("/api/v1/package/policy", "/api/v1/package/policy/preview",
-                            "/api/v1/package/policy/restore", "/api/v1/package/routes"):
+                            "/api/v1/package/policy/restore", "/api/v1/package/routes",
+                            "/api/v1/package/relay"):
             try:
                 if package_path == "/api/v1/package/policy" and self.command in ("GET", "HEAD"):
                     result = self.server.policy.public()
@@ -295,6 +297,10 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
                     result = self.server.routes.public()
                 elif package_path == "/api/v1/package/routes" and self.command == "PUT":
                     result = self.server.routes.save(json.loads(body or b"{}"))
+                elif package_path == "/api/v1/package/relay" and self.command in ("GET", "HEAD"):
+                    result = self.server.relay.public()
+                elif package_path == "/api/v1/package/relay" and self.command == "PUT":
+                    result = self.server.relay.save(safe_json_loads(body or b"{}"))
                 else:
                     self.send_text_response(405, "Method not allowed")
                     return
@@ -419,6 +425,7 @@ def main():
     server.gateway.start()
     server.policy = PolicyManager(server_api)
     server.routes = RouteManager(server_api)
+    server.relay = RelayManager(server_api, HEADSCALE_API_URL, config_path=CONFIG_PATH)
     print("Headscale UI API proxy listening on %s:%s" % (LISTEN_HOST, LISTEN_PORT))
     try:
         server.serve_forever()

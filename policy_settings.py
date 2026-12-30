@@ -20,7 +20,7 @@ import urllib.error
 import yaml
 
 MAX_POLICY_BYTES = 1024 * 1024
-EDITABLE_SECTIONS = frozenset(("groups", "acls", "grants", "ssh"))
+EDITABLE_SECTIONS = frozenset(("groups", "acls", "grants", "ssh", "nodeAttrs"))
 EXIT_ROUTES = frozenset(("0.0.0.0/0", "::/0"))
 RESTART_TIMEOUT = 30.0
 RECOVERY_TIMEOUT = 30.0
@@ -119,7 +119,8 @@ def _normalize_document(document):
     document = _normalize_names(document, EDITABLE_SECTIONS, "policy")
     fields = {"acls": ("action", "proto", "src", "dst"),
               "grants": ("src", "dst", "ip", "app", "via"),
-              "ssh": ("action", "src", "dst", "users", "checkPeriod", "acceptEnv")}
+              "ssh": ("action", "src", "dst", "users", "checkPeriod", "acceptEnv"),
+              "nodeAttrs": ("target", "attr", "ipPool")}
     for section, names in fields.items():
         if isinstance(document.get(section), list):
             document[section] = [_normalize_names(rule, names, "grant" if section == "grants" else section)

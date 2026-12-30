@@ -22,5 +22,28 @@
         <p class="pkg-field-help">Saved for all pages in this browser.</p>
       </section>
     </div>
+    <section class="pkg-card pkg-derp-card" aria-labelledby="relay-title">
+      <h2 id="relay-title">Relay (DERP)</h2>
+      <p class="pkg-muted">Devices connect directly when they can. When a network prevents it, their traffic goes through a relay, still encrypted between the devices. Tailscale’s public relays do this by default; you can also run your own here.</p>
+      <div id="relay-status" class="pkg-status" role="status">Loading relay settings…</div>
+      <form id="relay-form" hidden>
+        <label class="pkg-check"><input id="relay-enabled" type="checkbox">Run a relay on this server</label>
+        <div id="relay-options">
+          <p id="relay-stun" class="pkg-note"></p>
+          <div class="pkg-inline-fields">
+            <div><label for="relay-ipv4">Public IPv4 (optional)</label><input id="relay-ipv4" autocomplete="off" spellcheck="false" aria-describedby="relay-address-help"></div>
+            <div><label for="relay-ipv6">Public IPv6 (optional)</label><input id="relay-ipv6" autocomplete="off" spellcheck="false" aria-describedby="relay-address-help"></div>
+          </div>
+          <p id="relay-address-help" class="pkg-field-help">The addresses of this server. They let devices reach the relay when DNS does not work.</p>
+        </div>
+        <details class="pkg-derp-advanced"><summary>Advanced options <span class="pkg-muted">Public relays</span></summary>
+          <label class="pkg-check"><input id="relay-public" type="checkbox">Also offer Tailscale’s public relays</label>
+          <p class="pkg-field-help">Without them, devices that cannot connect directly lose contact whenever this server is down. With them, Headscale must download their list from Tailscale each time it starts.</p>
+          <p id="relay-other" class="pkg-field-help" hidden></p>
+        </details>
+        <div class="pkg-actions"><button id="relay-save" class="pkg-button pkg-primary" type="submit" disabled>Save and restart Headscale</button></div>
+        <p class="pkg-field-help">The previous settings are kept in <code>/app/data/config.yaml.previous</code>.</p>
+      </form>
+    </section>
   </main>
 </body></html>

@@ -6,7 +6,7 @@
 </head><body class="pkg-shell">
   <aside class="pkg-sidebar"></aside><main class="pkg-main">
     <h1>Access policy</h1>
-    <p class="pkg-muted">Define network access, Tailscale SSH and route approvals.</p>
+    <p class="pkg-muted">Define network access, Tailscale SSH, IP versions and route approvals.</p>
     <div id="message" role="status" aria-live="polite" hidden></div>
     <section class="pkg-card pkg-policy-summary" aria-labelledby="policy-state-title">
       <h2 id="policy-state-title">Policy status</h2>
@@ -14,10 +14,10 @@
       <p id="allow-all-warning" class="pkg-note" hidden>Headscale currently allows all devices to communicate by default. Adding the first access rule replaces that default with the access defined by the policy. Check administration and recovery access before applying.</p>
       <div class="pkg-actions"><button id="preview-policy" class="pkg-button pkg-primary" type="button" disabled>Preview changes</button><button id="refresh-policy" class="pkg-button" type="button">Reload policy</button><button id="restore-policy" class="pkg-button" type="button" disabled>Restore previous version</button></div>
     </section>
-    <nav class="pkg-policy-nav" aria-label="Policy sections"><a href="#access">Access</a><a href="#ssh">Tailscale SSH</a><a href="#routes">Routes</a></nav>
+    <nav class="pkg-policy-nav" aria-label="Policy sections"><a href="#access">Access</a><a href="#ssh">Tailscale SSH</a><a href="#ip-versions">IP versions</a><a href="#routes">Routes</a></nav>
     <section id="access" class="pkg-card" aria-labelledby="access-title">
       <h2 id="access-title">Access</h2>
-      <p class="pkg-muted">Choose local groups, sources, destinations and permitted protocols. Groups here are independent of OIDC admission groups.</p>
+      <p class="pkg-muted">Choose which people, groups or machines can connect, where, and with which services. Picking a machine covers its IPv4 and IPv6 addresses. Groups here are independent of OIDC admission groups.</p>
       <div class="pkg-section-heading"><h3>Local groups</h3><button id="add-group" class="pkg-button" type="button" disabled>Add group</button></div>
       <div id="groups"><p class="pkg-empty">Loading groups…</p></div>
       <div class="pkg-section-heading"><h3>Access rules</h3><div class="pkg-actions"><button id="add-grant" class="pkg-button" type="button" disabled>Allow access</button></div></div>
@@ -29,6 +29,12 @@
       <div class="pkg-section-heading"><h2 id="ssh-title">Tailscale SSH</h2><button id="add-ssh" class="pkg-button" type="button" disabled>Allow SSH access</button></div>
       <p class="pkg-muted">Choose who can connect, the destination and system accounts. Network access must also allow the connection.</p>
       <div id="ssh-rules"><p class="pkg-empty">Loading rules…</p></div>
+    </section>
+    <section id="ip-versions" class="pkg-card" aria-labelledby="ip-versions-title">
+      <div class="pkg-section-heading"><h2 id="ip-versions-title">IP versions</h2><button id="add-ipv4-off" class="pkg-button" type="button" disabled>Turn off VPN IPv4</button></div>
+      <p class="pkg-muted">Every machine uses IPv4 and IPv6 inside the VPN by default. Turn off IPv4 for everyone, a person, a group, a tag or one machine, for example when its 100.x address conflicts with another network.</p>
+      <div id="ipv4-off-list"><p class="pkg-empty">Loading…</p></div>
+      <p id="node-attrs-kept" class="pkg-field-help" hidden></p>
     </section>
     <section id="routes" class="pkg-card" aria-labelledby="routes-title">
       <div class="pkg-section-heading"><h2 id="routes-title">Routes</h2><button id="refresh-routes" class="pkg-button" type="button">Reload routes</button></div>

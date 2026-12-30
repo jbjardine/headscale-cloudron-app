@@ -19,5 +19,52 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   }).catch(function (error) { $("versions").textContent = "Versions unavailable";ui.message(error.message, true); });
   var serverAddress = ui.coordinationOrigin().then(function (value) { $("login-server").value = value; })
     .catch(function () { $("login-server").placeholder = "Server address unavailable"; });
-  return Promise.all([versions, serverAddress, connection()]);
+  var relay = null;
+  function relayValues() {
+    return {revision: relay.revision, enabled: $("relay-enabled").checked, ipv4: $("relay-ipv4").value.trim(), ipv6: $("relay-ipv6").value.trim(), publicRelays: $("relay-public").checked};
+  }
+  function relayChanged() {
+    var values = relayValues();
+    $("relay-options").hidden = !values.enabled;
+    $("relay-save").disabled = relay.running === relay.enabled && Object.keys(values).every(function (key) { return values[key] === relay[key]; });
+  }
+  function showRelay(data) {
+    var badge = ui.element("span", "pkg-badge"), text;
+    if (data.editable === false) {
+      $("relay-form").hidden = true;badge.textContent = "Managed by hand";
+      $("relay-status").replaceChildren(badge, document.createTextNode(data.reason));return;
+    }
+    relay = data;$("relay-form").hidden = false;
+    if (data.running === null) { badge.textContent = "Unknown";text = "Headscale did not report the relay state."; }
+    else if (data.running !== data.enabled) { badge.textContent = data.running ? "On" : "Off";text = "The saved setting is not active yet. Save again to restart Headscale."; }
+    else if (data.running) { badge.textContent = "On";text = data.publicRelays ? "Devices can use this relay and Tailscale’s public relays." : data.otherMaps ? "Devices can use this relay and your other configured relays." : "This is the only relay your devices can use."; }
+    else { badge.textContent = "Off";text = data.publicRelays ? "Devices use Tailscale’s public relays." : "Devices use your other configured relays."; }
+    if (data.running) badge.className += " pkg-badge-active";
+    $("relay-status").replaceChildren(badge, document.createTextNode(text));
+    $("relay-enabled").checked = data.enabled;$("relay-ipv4").value = data.ipv4;$("relay-ipv6").value = data.ipv6;$("relay-public").checked = data.publicRelays;
+    $("relay-stun").textContent = data.stunPort ? "Open UDP port " + data.stunPort + " in your server’s firewall. Devices use it to find a direct path (STUN). The app cannot check whether the port is reachable from the internet." :
+      "The STUN port is disabled in Cloudron, so it is not offered to devices. The relay still works over HTTPS. To help devices find a direct path, enable the DERP STUN port in this app’s Cloudron settings.";
+    $("relay-other").hidden = !data.otherMaps;$("relay-other").textContent = "Your " + (data.otherMaps === 1 ? "other relay map stays" : data.otherMaps + " other relay maps stay") + " as configured.";
+    relayChanged();
+  }
+  async function loadRelay() {
+    try { showRelay(await ui.api("/api/v1/package/relay")); }
+    catch (error) { $("relay-form").hidden = true;$("relay-status").textContent = "Relay settings unavailable";ui.message(error.message, true); }
+  }
+  ["relay-enabled", "relay-ipv4", "relay-ipv6", "relay-public"].forEach(function (id) { $(id).addEventListener("input", relayChanged); });
+  $("relay-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var values = relayValues(), alone = values.enabled && !values.publicRelays && !relay.otherMaps;
+    ui.formDialog("Restart Headscale?", (alone ? "This server becomes the only relay: devices that cannot connect directly lose contact whenever it is down. " : "") +
+      "Headscale restarts to apply the relay settings. This can take up to a minute. If it does not start, the previous settings are put back.", [], "Save and restart", async function () {
+      try {
+        var data = await ui.api("/api/v1/package/relay", {method: "PUT", body: values});
+        showRelay(data);ui.message("Relay settings saved. Headscale restarted." + (data.layoutKept === false ? " config.yaml was rewritten without its comments; the previous file still has them." : ""));
+      } catch (error) {
+        if (error.status === 409) loadRelay();
+        throw error;
+      }
+    });
+  });
+  return Promise.all([versions, serverAddress, connection(), loadRelay()]);
 });

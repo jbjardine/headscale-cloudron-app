@@ -175,8 +175,24 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(preview["implicitAllowAllBefore"])
         self.assertIn('"A_C-LS"', preview["diff"])
 
+    def test_node_attributes_are_editable_and_unrelated_entries_are_kept(self):
+        kept = [{"target": ["tag:router"], "attr": ["randomize-client-port"]},
+                {"#note": "keep", "target": ["*"], "attr": ["nextdns:abc123", "disable-ipv4"]}]
+        self.path.write_text(json.dumps({"NodeAttrs": [{"TARGET": kept[0]["target"], "Attr": kept[0]["attr"]}, kept[1]],
+                                         "hosts": {"nas": "192.0.2.3"}}))
+        state = self.manager.public()
+        self.assertEqual(state["document"]["nodeAttrs"], kept)
+        candidate = copy.deepcopy(state["document"])
+        candidate["nodeAttrs"].append({"target": ["100.64.0.1"], "attr": ["disable-ipv4"]})
+        saved = self.manager.save({"revision": state["revision"], "document": candidate})
+        self.assertEqual(json.loads(self.path.read_text())["nodeAttrs"], candidate["nodeAttrs"])
+        self.assertEqual(saved["document"]["hosts"], {"nas": "192.0.2.3"})
+        self.assertTrue(saved["implicitAllowAll"], "Node attributes do not create access rules")
+
     def test_case_and_delimiter_collisions_are_rejected(self):
         for document in ({"ACLs": [], "a_c-l_s": []},
+                         {"nodeAttrs": [], "node-attrs": []},
+                         {"nodeAttrs": [{"attr": ["a"], "Attr": ["b"]}]},
                          {"SSH": [{"src": ["a"], "S-R-C": ["b"]}]}):
             with self.subTest(document=document):
                 self.path.write_text(json.dumps(document))

@@ -1,7 +1,7 @@
 window.HeadscalePackage.register("policy", function (ui, page) {
   "use strict";
   var $ = page.id;
-  var state = {base: null, draft: null, revision: null, rollback: false, implicit: false, users: [], nodes: [], routes: [], conflict: false, preview: null, busy: false};
+  var state = {base: null, draft: null, revision: null, rollback: false, implicit: false, users: [], nodes: [], nodesLoaded: false, routes: [], conflict: false, preview: null, busy: false};
   var clone = function (value) { return JSON.parse(JSON.stringify(value)); };
   var same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
   var own = function (obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); };
@@ -16,7 +16,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   }
   function policyControls() {
     var ready = state.draft !== null && !state.busy && !state.conflict;
-    [["add-group", "groups", "object"], ["add-grant", "grants", "array"], ["add-acl", "acls", "array"], ["add-ssh", "ssh", "array"]].forEach(function (entry) { $(entry[0]).disabled = !ready || !sectionOK(entry[1], entry[2]); });
+    [["add-group", "groups", "object"], ["add-grant", "grants", "array"], ["add-acl", "acls", "array"], ["add-ssh", "ssh", "array"], ["add-ipv4-off", "nodeAttrs", "array"]].forEach(function (entry) { $(entry[0]).disabled = !ready || !sectionOK(entry[1], entry[2]); });
     page.root.querySelectorAll("[data-policy-edit]").forEach(function (control) { control.disabled = !ready; });
     $("preview-policy").disabled = !ready || !hasDraft();$("restore-policy").disabled = !ready || !state.rollback;
     $("refresh-policy").disabled = state.busy;
@@ -81,27 +81,79 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     return state.users.map(function (user) {
       var ref = userRef(user), name = ui.userName(user);
       if (state.users.some(function (other) { return other !== user && ui.userName(other) === name; })) name += " (" + user.name + ")";
-      return {label: name + (ref ? "" : " (identity unavailable)"), value: ref, disabled: !ref};
+      return {label: name + (ref ? "" : " (identity unavailable)"), value: ref, disabled: !ref, group: "People"};
     });
   }
   function sourceOptions(ssh) {
-    var options = usersOptions();Object.keys(sectionOK("groups", "object") ? (state.draft.groups || {}) : {}).forEach(function (name) { options.push({label: "Group: " + name.replace(/^group:/, ""), value: name}); });
-    return ssh ? options : options.concat(tagOptions());
+    var options = usersOptions();Object.keys(sectionOK("groups", "object") ? (state.draft.groups || {}) : {}).forEach(function (name) { options.push({label: "Group: " + name.replace(/^group:/, ""), value: name, group: "Groups"}); });
+    // Headscale does not accept an address as an SSH source.
+    return ssh ? options : options.concat(machineOptions(), tagOptions());
+  }
+  // Compare addresses in one canonical form; a policy may spell IPv6 differently.
+  function hostAddress(value) {
+    var v4 = /^(\d{1,3}(?:\.\d{1,3}){3})(?:\/32)?$/.exec(value), v6 = /^([0-9a-f:.]*:[0-9a-f:.]*)(?:\/128)?$/i.exec(value);
+    if (v4) return v4[1];
+    if (!v6) return "";
+    try { return new URL("http://[" + v6[1] + "]/").hostname.slice(1, -1); } catch (_) { return ""; }
+  }
+  function nodeName(node) { return node.givenName || node.name || "Machine " + node.id; }
+  function nodeAddresses(node) { return list(node.ipAddresses).map(hostAddress).filter(Boolean); }
+  function family(address) { return address.includes(":") ? "IPv6" : "IPv4"; }
+  function vpnAddress(address) { return address.startsWith("fd7a:115c:a1e0:") || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address) && address !== "100.100.100.100"; }
+  // Split address:port the way Headscale does: optional brackets, last colon.
+  function splitPort(value) {
+    var bracket = /^\[([^\]]+)\](\/\d+)?:(.+)$/.exec(value);
+    if (bracket) return {host: bracket[1] + (bracket[2] || ""), ports: bracket[3]};
+    var colon = value.lastIndexOf(":");
+    return colon < 1 ? {host: value, ports: ""} : {host: value.slice(0, colon), ports: value.slice(colon + 1)};
+  }
+  // Group the addresses of one machine; every other selector stays on its own.
+  function selectorItems(values, withPorts) {
+    var items = [];
+    values.forEach(function (value, index) {
+      var parts = withPorts && typeof value === "string" ? splitPort(value) : {host: value, ports: ""};
+      var address = typeof value === "string" ? hostAddress(parts.host) : "", ports = parts.ports;
+      var node = address && state.nodes.find(function (candidate) { return nodeAddresses(candidate).includes(address); });
+      if (!node) { items.push({indexes: [index], value: value, address: address, ports: ports, unknown: Boolean(address && state.nodesLoaded && vpnAddress(address))});return; }
+      var item = items.find(function (other) { return other.node === node && other.ports === ports; });
+      if (item) { item.indexes.push(index);item.addresses.push(address); }
+      else items.push({indexes: [index], node: node, ports: ports, addresses: [address]});
+    });
+    items.forEach(function (item) {
+      if (item.unknown) item.label = "Unknown machine " + item.address;
+      if (!item.node) return;
+      var families = Array.from(new Set(item.addresses.map(family))), all = Array.from(new Set(nodeAddresses(item.node).map(family)));
+      item.label = nodeName(item.node) + (families.length < all.length ? " (" + families[0] + " only)" : "");
+    });
+    return items;
+  }
+  function selectorText(values, withPorts, verbose) {
+    if (!Array.isArray(values)) return readable(values);
+    return selectorItems(values, withPorts).map(function (item) {
+      if (!item.label) return typeof item.value === "string" ? item.value : readable(item.value);
+      return item.label + (verbose && item.node ? " [" + item.addresses.join(", ") + "]" : "") + (item.ports ? ", port " + item.ports : "");
+    }).join("; ") || "None";
+  }
+  function unknownNote(parent, items) {
+    var addresses = Array.from(new Set(items.filter(function (item) { return item.unknown; }).map(function (item) { return item.address; })));
+    if (addresses.length) parent.appendChild(ui.element("p", "pkg-note pkg-policy-unknown", "No registered machine has " + addresses.join(" or ") + ". If Headscale gives that address to another machine, this entry will apply to it."));
+  }
+  function machineOptions() {
+    return state.nodes.filter(function (node) { return nodeAddresses(node).length; }).map(function (node) {
+      return {label: nodeName(node), value: "machine:" + node.id, values: nodeAddresses(node), group: "Machines"};
+    }).sort(function (a, b) { return a.label.localeCompare(b.label, undefined, {numeric: true, sensitivity: "base"}); });
   }
   function tags() {
     var owners = (state.draft || {}).tagOwners;var all = owners && typeof owners === "object" && !Array.isArray(owners) ? Object.keys(owners) : [];
     state.nodes.forEach(function (node) { all = all.concat(list(node.tags), list(node.validTags), list(node.forcedTags)); });
     return Array.from(new Set(all.filter(function (tag) { return typeof tag === "string" && tag.startsWith("tag:"); })));
   }
-  function tagOptions() { return tags().map(function (tag) { return {label: "Devices tagged " + tag.slice(4), value: tag}; }); }
+  function tagOptions() { return tags().map(function (tag) { return {label: "Devices tagged " + tag.slice(4), value: tag, group: "Tags"}; }); }
   function destinationOptions(ssh) {
     var options = [{label: "Their own devices", value: "autogroup:self"}];
     if (!ssh) {
-      state.nodes.forEach(function (node) {
-        var addresses = list(node.ipAddresses), name = node.givenName || node.name || "Machine " + node.id;
-        addresses.forEach(function (ip) { options.push({label: name + (addresses.length > 1 ? " (" + ip + ")" : ""), value: ip}); });
-      });
-      Object.keys(sectionOK("hosts", "object") ? (state.draft.hosts || {}) : {}).forEach(function (host) { options.push({label: host, value: host}); });
+      options = options.concat(machineOptions());
+      Object.keys(sectionOK("hosts", "object") ? (state.draft.hosts || {}) : {}).forEach(function (host) { options.push({label: host, value: host, group: "Named addresses"}); });
     }
     return options.concat(tagOptions());
   }
@@ -122,6 +174,12 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     var choices = [["Choose…", ""]].concat(options.map(function (option) { return [option.label, option.value]; }));
     var select = selectField(box, label, "pick-" + key, choices, "");
     options.forEach(function (option, index) { select.options[index + 1].disabled = Boolean(option.disabled); });
+    var headings = {};
+    Array.from(select.options).slice(1).forEach(function (node, index) {
+      var name = options[index].group;if (!name) return;
+      if (!headings[name]) { headings[name] = ui.element("optgroup");headings[name].label = name;select.appendChild(headings[name]); }
+      headings[name].appendChild(node);
+    });
     var feedback = ui.element("p", "pkg-policy-field-error");feedback.id = select.id + "-error";feedback.hidden = true;
     feedback.setAttribute("role", "alert");select.setAttribute("aria-describedby", feedback.id);box.appendChild(feedback);
     var selected = ui.element("ul", "pkg-policy-selected");box.appendChild(selected);
@@ -145,9 +203,9 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       var values = valuesFrom(data.element);selected.replaceChildren();selected.hidden = !values.length;
       select.options[0].text = values.length ? "Add another…" : "Choose…";
       if (values.length) { feedback.hidden = true;select.removeAttribute("aria-invalid"); }
-      values.forEach(function (value, index) {
-        var item = ui.element("li"), name = labelFor(value), remove = button("×", function () {
-          var next = valuesFrom(data.element);next.splice(index, 1);data.element.value = next.join("\n");render();select.focus();
+      selectorItems(values, settings.ports === "destination").forEach(function (entry) {
+        var item = ui.element("li", entry.unknown ? "pkg-policy-unknown" : ""), name = entry.label ? entry.label + (entry.ports ? ", port " + entry.ports : "") : labelFor(entry.value), remove = button("×", function () {
+          var next = valuesFrom(data.element).filter(function (_, index) { return !entry.indexes.includes(index); });data.element.value = next.join("\n");render();select.focus();
         });
         remove.setAttribute("aria-label", "Remove " + name);item.append(ui.element("span", "", name), remove);selected.appendChild(item);
       });
@@ -156,19 +214,19 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     function finish() {
       var value = select.value;
       if (!value) return;
+      var picked = options.find(function (option) { return option.value === value; }), additions = picked && picked.values || [value];
       if (needsPort()) {
         var ports = port.value.trim(), numbers = ports.split("-").map(Number);
         var maximum = numbers[numbers.length - 1];
         if (!/^\d+(?:-\d+)?$/.test(ports) || numbers[0] < 1 || maximum > 65535 || numbers[0] > maximum) {
           port.focus();throw new Error("Enter a port between 1 and 65535, or a range such as 8000-8100.");
         }
-        if (settings.ports === "destination") {
-          if (value.includes(":") && !/^(?:tag|autogroup|group):/.test(value)) value = "[" + value + "]";
-          value += ":";
-        }
-        value += ports;
+        additions = additions.map(function (addition) {
+          if (settings.ports !== "destination") return addition + ports;
+          return (hostAddress(addition).includes(":") ? "[" + addition + "]" : addition) + ":" + ports;
+        });
       }
-      var values = valuesFrom(data.element);if (!values.includes(value)) values.push(value);
+      var values = valuesFrom(data.element);additions.forEach(function (addition) { if (!values.includes(addition)) values.push(addition); });
       data.element.value = values.join("\n");select.value = "";select.removeAttribute("aria-invalid");
       if (portBox) { port.value = "";port.setCustomValidity("");portBox.hidden = true; }
       render();
@@ -248,6 +306,11 @@ window.HeadscalePackage.register("policy", function (ui, page) {
           controls.acceptEnv = arrayInput(advanced, "acceptEnv", "Accepted environment variables (optional)", original, "One environment variable or pattern per line.");
         }
         var extra = Object.keys(original).filter(function (key) { return !(key in controls); });if (extra.length) advanced.appendChild(ui.element("p", "pkg-note", "Other fields remain unchanged: " + extra.join(", ") + "."));
+        if (!ssh) {
+          var label = ui.element("label", "pkg-check"), reverse = controls.reverse = ui.element("input");reverse.type = "checkbox";reverse.id = "policy-field-reverse";
+          label.append(reverse, document.createTextNode("Also allow the reverse direction"));
+          body.append(label, ui.element("p", "pkg-field-help", "Adds a second rule so that the destinations can also open connections to the sources, on the same services. Replies never need it."));
+        }
         body.appendChild(advanced);
         return controls;
       }, function (controls) {
@@ -270,9 +333,92 @@ window.HeadscalePackage.register("policy", function (ui, page) {
           if (!list(result.ip).length && (!result.app || !Object.keys(result.app).length)) setArray(result, "ip", controls.ip, true);
         }
         if (ssh) { setArray(result, "users", controls.users, true);optionalText("checkPeriod");setArray(result, "acceptEnv", controls.acceptEnv, false); }
-        if (!Array.isArray(state.draft[type])) state.draft[type] = [];if (exists) state.draft[type][index] = result;else state.draft[type].push(result);changed();
+        var opposite = controls.reverse && controls.reverse.checked ? reverseRule(type, result) : null;
+        if (!Array.isArray(state.draft[type])) state.draft[type] = [];if (exists) state.draft[type][index] = result;else state.draft[type].push(result);
+        if (opposite && !state.draft[type].some(function (rule) { return same(rule, opposite); })) state.draft[type].push(opposite);
+        changed();
       });
     } catch (error) { ui.message(error.message, true); }
+  }
+  function reverseRule(type, rule) {
+    var src = list(rule.src), dst = list(rule.dst), ports = "";
+    if (own(rule, "app") || own(rule, "via")) throw new Error("The reverse direction is not available for a rule with application capabilities or route tags. Add it as a separate rule.");
+    if (type === "acls") {
+      var parts = dst.map(splitPort);ports = parts[0].ports;
+      if (parts.some(function (part) { return part.ports !== ports; })) throw new Error("The reverse direction needs the same port for every destination. Add it as a separate rule.");
+      dst = parts.map(function (part) { return part.host; });
+    }
+    if (dst.includes("autogroup:self")) throw new Error("“Their own devices” already covers both directions. Remove it or clear the reverse direction.");
+    if (src.some(function (value) { return value.startsWith("autogroup:"); }) || dst.some(function (value) { return value.startsWith("autogroup:"); })) throw new Error("The reverse direction is not available with automatic groups. Add it as a separate rule.");
+    var result = type === "acls" ? {action: rule.action} : {};
+    result.src = dst;
+    result.dst = type === "acls" ? src.map(function (value) { return (hostAddress(value).includes(":") ? "[" + hostAddress(value) + "]" : value) + ":" + ports; }) : src.slice();
+    if (type === "acls" && own(rule, "proto")) result.proto = rule.proto;
+    if (type === "grants") result.ip = clone(rule.ip);
+    return result;
+  }
+  var IPV4_OFF = "disable-ipv4";
+  function turnsOffIPv4(entry) { return Boolean(entry && typeof entry === "object" && Array.isArray(entry.attr) && entry.attr.includes(IPV4_OFF)); }
+  // Only an entry that holds nothing else may have its targets changed here.
+  function onlyIPv4(entry) { return Object.keys(entry).every(function (key) { return key === "target" || key === "attr"; }) && entry.attr.every(function (attr) { return attr === IPV4_OFF; }); }
+  function targetedNodes(targets) {
+    var found = new Set(), hosts = state.draft.hosts && typeof state.draft.hosts === "object" ? state.draft.hosts : {}, complete = true;
+    function add(target) {
+      if (own(hosts, target)) target = String(hosts[target]);
+      if (target === "*") state.nodes.forEach(function (node) { found.add(node); });
+      else if (target === "autogroup:member" || target === "autogroup:tagged") state.nodes.forEach(function (node) { if (Boolean(list(node.tags).length) === (target === "autogroup:tagged")) found.add(node); });
+      else if (target.includes("/") && !hostAddress(target)) complete = false;
+      else if (target.startsWith("group:")) list((state.draft.groups || {})[target]).forEach(function (member) { if (!String(member).startsWith("group:")) add(String(member)); });
+      else state.nodes.forEach(function (node) {
+        var labels = list(node.tags), address = hostAddress(target);
+        if (address ? nodeAddresses(node).includes(address) : target.startsWith("tag:") ? labels.includes(target) : !labels.length && node.user && userRef(state.users.find(function (user) { return String(user.id) === String(node.user.id); }) || node.user) === target) found.add(node);
+      });
+    }
+    list(targets).forEach(function (target) { if (typeof target === "string") add(target); });return {nodes: Array.from(found), complete: complete};
+  }
+  function ipv4OffEditor(index) {
+    if (!sectionOK("nodeAttrs", "array")) { ui.message("The nodeAttrs section has an unsupported format and cannot be changed safely.", true);return; }
+    var exists = index !== null, original = exists ? state.draft.nodeAttrs[index] : {};
+    try {
+      modal(exists ? "Edit VPN IPv4 choice" : "Turn off VPN IPv4", "Save the choice, then review and apply it when you’re ready.", "Save to draft", function (body) {
+        var advanced = advancedOptions();
+        var target = choiceList(body, advanced, "target", "For which machines?", original, [{label: "Everyone (all machines)", value: "*"}].concat(sourceOptions(false)), {rawLabel: "Target selectors", requiredMessage: "Choose the machines concerned."});
+        body.appendChild(ui.element("p", "pkg-note", "These machines lose their 100.x address in the VPN. Other machines reach them, and they reach others, only over VPN IPv6. Saved 100.x addresses, rules and gateway services that use only their IPv4 stop working, and so do programs that do not support IPv6."));
+        body.appendChild(ui.element("p", "pkg-field-help", "Their normal internet access does not change, and their internet provider does not need to offer IPv6. Approved IPv4 routes stay in place."));
+        body.appendChild(advanced);return target;
+      }, function (target) {
+        var out = {};setArray(out, "target", target, true);var targets = out.target || clone(original.target);
+        var without = targetedNodes(targets).nodes.filter(function (node) { var addresses = nodeAddresses(node);return addresses.length && !addresses.some(function (address) { return family(address) === "IPv6"; }); });
+        if (without.length) throw new Error("No VPN IPv6 address on: " + without.map(nodeName).join(", ") + ". Without IPv4 they would leave the VPN.");
+        if (!Array.isArray(state.draft.nodeAttrs)) state.draft.nodeAttrs = [];
+        if (exists) state.draft.nodeAttrs[index].target = targets;else state.draft.nodeAttrs.push({target: targets, attr: [IPV4_OFF]});changed();
+      });
+    } catch (error) { ui.message(error.message, true); }
+  }
+  function removeIPv4Off(index) {
+    confirmAction("Turn VPN IPv4 back on?", "The machines get their 100.x address back after you preview and apply the draft, unless another entry also covers them.", "Remove from draft", function () {
+      var entries = state.draft.nodeAttrs, entry = entries[index];
+      if (onlyIPv4(entry)) entries.splice(index, 1);else entry.attr = entry.attr.filter(function (attr) { return attr !== IPV4_OFF; });
+      if (!entries.length && !own(state.base, "nodeAttrs")) delete state.draft.nodeAttrs;
+      changed();
+    });
+  }
+  function renderIPv4Off() {
+    var container = $("ipv4-off-list"), others = 0;container.replaceChildren();
+    if (!sectionOK("nodeAttrs", "array")) container.appendChild(ui.element("p", "pkg-empty", "Unsupported nodeAttrs section; it is preserved and editing is disabled."));
+    list(state.draft.nodeAttrs).forEach(function (entry, index) {
+      if (!turnsOffIPv4(entry)) { others += 1;return; }
+      var item = ui.element("div", "pkg-policy-item"), only = onlyIPv4(entry), affected = targetedNodes(entry.target);
+      item.appendChild(ui.element("h4", "", "VPN IPv4 off"));var line = ui.element("p");line.append(ui.element("strong", "", "For: "), document.createTextNode(selectorText(entry.target, false).split("; ").map(function (value) { return value === "*" ? "Everyone (all machines)" : value; }).join("; ")));item.appendChild(line);
+      if (state.nodesLoaded) fact(item, "Machines concerned now", !affected.complete ? "Not listed for an address range" : affected.nodes.length ? affected.nodes.map(nodeName) : "None");
+      unknownNote(item, selectorItems(list(entry.target), false));
+      if (!only) item.appendChild(ui.element("p", "pkg-field-help", "This entry also holds other settings. They are kept if you turn IPv4 back on; its machines can only be changed in the policy file."));
+      var actions = ui.element("div", "pkg-actions");if (only) actions.appendChild(button("Edit", function () { ipv4OffEditor(index); }));
+      actions.appendChild(button("Turn IPv4 back on", function () { removeIPv4Off(index); }));
+      Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);container.appendChild(item);
+    });
+    if (!container.children.length) container.appendChild(ui.element("p", "pkg-empty", "IPv4 and IPv6 are both on for every machine."));
+    $("node-attrs-kept").hidden = !others;$("node-attrs-kept").textContent = others + (others === 1 ? " other node attribute entry is" : " other node attribute entries are") + " kept unchanged.";
   }
   function removeGroup(name) {
     confirmAction("Remove " + name + "?", "Rules that reference this group are not changed. The server will validate the draft before application.", "Remove from draft", function () { delete state.draft.groups[name];changed(); }, true);
@@ -285,11 +431,12 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     item.appendChild(ui.element("h4", "", title + " " + (index + 1)));
     if (!rule || typeof rule !== "object" || Array.isArray(rule)) item.appendChild(ui.element("p", "", readable(rule)));
     else {
-      if (rule.action) fact(item, "Action", rule.action);fact(item, "Sources", rule.src);fact(item, "Destinations", rule.dst);
+      if (rule.action) fact(item, "Action", rule.action);fact(item, "Sources", selectorText(rule.src, false));fact(item, "Destinations", selectorText(rule.dst, type === "acls"));
       if (type === "grants") { if (own(rule, "ip")) fact(item, "IP protocols / ports", rule.ip);if (own(rule, "via")) fact(item, "Via", rule.via);if (own(rule, "app")) fact(item, "Application capabilities", rule.app); }
       if (type === "acls") fact(item, "Protocol", rule.proto || "Headscale default");
       if (type === "ssh") { fact(item, "System accounts", rule.users);if (own(rule, "checkPeriod")) fact(item, "Check period", rule.checkPeriod);if (own(rule, "acceptEnv")) fact(item, "Accepted environment", rule.acceptEnv); }
     }
+    if (rule && typeof rule === "object") unknownNote(item, selectorItems(list(rule.src), false).concat(selectorItems(list(rule.dst), type === "acls")));
     var actions = ui.element("div", "pkg-actions");actions.append(button("Edit", function () { ruleEditor(type, index); }), button("Remove", function () { removeRule(type, index); }, true));
     Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);return item;
   }
@@ -307,11 +454,13 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     if (!access.children.length) access.appendChild(ui.element("p", "pkg-empty", "No explicit access rules."));
     list(state.draft.ssh).forEach(function (rule, index) { ssh.appendChild(ruleCard("ssh", rule, index)); });
     if (!ssh.children.length) ssh.appendChild(ui.element("p", "pkg-empty", sectionOK("ssh", "array") ? "No Tailscale SSH rules." : "Unsupported SSH section; it is preserved and editing is disabled."));
+    renderIPv4Off();
   }
   function describe(type, value, key) {
     if (type === "groups") return "Group " + key + " — members: " + readable(value);
     if (!value || typeof value !== "object") return type + " — " + readable(value);
-    return (type === "grants" ? "Grant" : type === "acls" ? "ACL" : "SSH") + " — sources: " + readable(value.src) + " → destinations: " + readable(value.dst) +
+    if (type === "nodeAttrs") return (turnsOffIPv4(value) && onlyIPv4(value) ? "VPN IPv4 off" : "Node attributes: " + readable(value.attr)) + " — for: " + selectorText(value.target, false, true);
+    return (type === "grants" ? "Grant" : type === "acls" ? "ACL" : "SSH") + " — sources: " + selectorText(value.src, false, true) + " → destinations: " + selectorText(value.dst, type === "acls", true) +
       (type === "grants" ? "; IP: " + readable(value.ip) + (own(value, "via") ? "; via: " + readable(value.via) : "") + (own(value, "app") ? "; app: " + readable(value.app) : "") : type === "acls" ? "; action: " + readable(value.action) + "; protocol: " + readable(value.proto || "default") : "; action: " + readable(value.action) + "; accounts: " + readable(value.users) + (own(value, "checkPeriod") ? "; check period: " + readable(value.checkPeriod) : "") + (own(value, "acceptEnv") ? "; environment: " + readable(value.acceptEnv) : ""));
   }
   function summary() {
@@ -320,7 +469,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       if (own(oldGroups, key) && (!own(newGroups, key) || !same(oldGroups[key], newGroups[key]))) removed.push(describe("groups", oldGroups[key], key));
       if (own(newGroups, key) && (!own(oldGroups, key) || !same(oldGroups[key], newGroups[key]))) added.push(describe("groups", newGroups[key], key));
     });
-    ["grants", "acls", "ssh"].forEach(function (type) {
+    ["grants", "acls", "ssh", "nodeAttrs"].forEach(function (type) {
       var before = list(state.base[type]).slice(), after = list(state.draft[type]).slice();
       before.forEach(function (rule) { var match = after.findIndex(function (candidate) { return same(rule, candidate); });if (match >= 0) after.splice(match, 1);else removed.push(describe(type, rule)); });
       after.forEach(function (rule) { added.push(describe(type, rule)); });
@@ -423,7 +572,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     finally { $("refresh-routes").disabled = false; }
   }
   $("add-group").addEventListener("click", function () { groupEditor(null); });$("add-grant").addEventListener("click", function () { ruleEditor("grants", null); });
-  $("add-acl").addEventListener("click", function () { ruleEditor("acls", null); });$("add-ssh").addEventListener("click", function () { ruleEditor("ssh", null); });
+  $("add-acl").addEventListener("click", function () { ruleEditor("acls", null); });$("add-ssh").addEventListener("click", function () { ruleEditor("ssh", null); });$("add-ipv4-off").addEventListener("click", function () { ipv4OffEditor(null); });
   $("preview-policy").addEventListener("click", preview);$("apply-policy").addEventListener("click", apply);$("restore-policy").addEventListener("click", restore);
   $("refresh-policy").addEventListener("click", function () {
     if (hasDraft()) confirmAction("Discard this draft?", "Reloading replaces the local draft with the active policy.", "Discard and reload", loadPolicy, true);else loadPolicy();
@@ -432,7 +581,8 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   page.guard(hasDraft);
   var directory = Promise.allSettled([ui.api("/api/v1/user"), ui.api("/api/v1/node")]).then(function (results) {
     if (results[0].status === "fulfilled") state.users = list(results[0].value.users);
-    if (results[1].status === "fulfilled") state.nodes = list(results[1].value.nodes);
+    if (results[1].status === "fulfilled") { state.nodes = list(results[1].value.nodes);state.nodesLoaded = true; }
+    renderPolicy();
     if (results.some(function (result) { return result.status === "rejected"; })) ui.message("Some users or machines could not be loaded. Existing entries are preserved; reload the page to retry the pickers.", true);
   });
   return Promise.all([directory, loadPolicy(), loadRoutes()]);

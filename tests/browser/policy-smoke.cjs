@@ -1,6 +1,7 @@
 // Policy forms and persistence against an isolated copy of the packaged app.
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -47,6 +48,11 @@ async function main() {
 
     const page = await context.newPage();
     const errors = [];
+    const capture = async (name, fullPage = false) => {
+      if (!process.env.HEADSCALE_QA_DIR) return;
+      fs.mkdirSync(process.env.HEADSCALE_QA_DIR, {recursive: true});
+      await page.screenshot({path: path.join(process.env.HEADSCALE_QA_DIR, name + '.png'), fullPage});
+    };
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base + '/web/');
     await page.getByRole('link', {name: 'Access policy', exact: true}).click();
@@ -170,6 +176,95 @@ async function main() {
     await page.getByRole('link', {name: 'Access policy', exact: true}).click();
     await page.getByRole('heading', {name: 'Access policy', exact: true}).waitFor();
 
+    // Machines as sources and destinations: one choice covers both families.
+    const machines = {};
+    for (const name of ['policy-laptop', 'policy-nas']) {
+      const key = 'hskey-authreq-' + crypto.randomBytes(18).toString('base64url');
+      const debug = await request.post(api + '/debug/node', {...write, data: {user: username, name, key}});
+      assert(debug.ok(), await debug.text());
+      const registered = await request.post(`${api}/node/register?user=${username}&key=${encodeURIComponent(key)}`, write);
+      assert(registered.ok(), await registered.text());
+      const node = (await registered.json()).node;
+      assert.equal(node.ipAddresses.length, 2);
+      machines[name] = {id: node.id, v4: node.ipAddresses.find(ip => !ip.includes(':')), v6: node.ipAddresses.find(ip => ip.includes(':'))};
+    }
+    const laptop = machines['policy-laptop'], nas = machines['policy-nas'];
+    await page.reload();
+    await page.getByText('IPv4 and IPv6 are both on for every machine.', {exact: true}).waitFor();
+    const save = () => page.getByRole('dialog').getByRole('button', {name: 'Save to draft'}).click();
+    await page.getByRole('button', {name: 'Allow SSH access', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    assert.equal(await dialog.locator('#policy-field-pick-src option[value^="machine:"]').count(), 0, 'Headscale refuses addresses as SSH sources');
+    await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
+    await page.getByRole('button', {name: 'Allow access', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Who can connect?', {exact: true}).selectOption({label: 'policy-laptop'});
+    assert.equal(await dialog.locator('.pkg-policy-selected li').count(), 1, 'A machine must be one chip');
+    await dialog.getByLabel('Which devices can they reach?', {exact: true}).selectOption({label: 'policy-nas'});
+    await dialog.getByLabel('Which service or port?', {exact: true}).selectOption('tcp:22');
+    await dialog.getByLabel('Also allow the reverse direction', {exact: true}).check();
+    await capture('policy-machine-rule');
+    await save();
+    await page.locator('.pkg-policy-advanced > summary').first().click();
+    await page.getByRole('button', {name: 'Add ACL', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Who can connect?', {exact: true}).selectOption({label: 'policy-nas'});
+    await dialog.getByLabel('Which devices can they reach?', {exact: true}).selectOption({label: 'policy-laptop'});
+    await dialog.getByLabel('Port or range', {exact: true}).fill('443');
+    await dialog.getByRole('button', {name: 'Add another destination', exact: true}).click();
+    await dialog.getByText('policy-laptop, port 443', {exact: true}).waitFor();
+    await dialog.getByLabel('Also allow the reverse direction', {exact: true}).check();
+    await save();
+    // An existing one-family rule and an address without a machine.
+    await page.getByRole('button', {name: 'Allow access', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    await dialog.locator('.pkg-policy-advanced > summary').click();
+    await dialog.getByLabel('Source selectors', {exact: true}).fill(laptop.v4 + '\n100.99.99.99');
+    await dialog.getByText('policy-laptop (IPv4 only)', {exact: true}).waitFor();
+    await dialog.getByText('Unknown machine 100.99.99.99', {exact: true}).waitFor();
+    await dialog.getByLabel('Which devices can they reach?', {exact: true}).selectOption('demo-ha');
+    await dialog.getByLabel('Which service or port?', {exact: true}).selectOption('tcp:443');
+    await save();
+    await page.locator('#access-rules').getByText(/No registered machine has 100\.99\.99\.99/).waitFor();
+
+    await page.getByRole('button', {name: 'Turn off VPN IPv4', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByLabel('For which machines?', {exact: true}).selectOption({label: 'policy-laptop'});
+    await capture('policy-ipv4-off');
+    await save();
+    await page.locator('#ipv4-off-list').getByText('For: policy-laptop', {exact: true}).waitFor();
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.locator('#ip-versions').scrollIntoViewIfNeeded();
+    await capture('policy-machines-mobile', true);
+    await page.setViewportSize({width: 1280, height: 900});
+    await page.getByRole('button', {name: 'Preview changes', exact: true}).click();
+    await page.getByRole('heading', {name: 'Review policy changes', exact: true}).waitFor();
+    await page.locator('#change-summary').getByText(/^VPN IPv4 off — for: policy-laptop/).waitFor();
+    await capture('policy-machines-desktop', true);
+    await page.getByRole('button', {name: 'Confirm and apply', exact: true}).click();
+    const [machinePolicy] = await Promise.all([
+      page.waitForResponse(response => response.url() === api + '/package/policy' && response.request().method() === 'PUT'),
+      page.getByRole('dialog').getByRole('button', {name: 'Apply policy', exact: true}).click()
+    ]);
+    assert(machinePolicy.ok(), await machinePolicy.text());
+    await page.getByRole('dialog').waitFor({state: 'hidden'});
+    const machineDocument = (await machinePolicy.json()).document, port443 = (v4, v6) => [v4 + ':443', `[${v6}]:443`];
+    const pair = machine => [machine.v4, machine.v6];
+    assert.deepEqual(machineDocument.grants, [
+      {src: pair(laptop), dst: pair(nas), ip: ['tcp:22']}, {src: pair(nas), dst: pair(laptop), ip: ['tcp:22']},
+      {src: [laptop.v4, '100.99.99.99'], dst: ['demo-ha'], ip: ['tcp:443']}]);
+    assert.deepEqual(machineDocument.acls, [
+      {action: 'accept', src: pair(nas), dst: port443(...pair(laptop))}, {action: 'accept', src: pair(laptop), dst: port443(...pair(nas))}]);
+    assert.deepEqual(machineDocument.nodeAttrs, [{target: pair(laptop), attr: ['disable-ipv4']}]);
+    // Turning it back on removes the section again.
+    await page.getByRole('button', {name: 'Turn IPv4 back on', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Remove from draft', exact: true}).click();
+    await page.getByText('IPv4 and IPv6 are both on for every machine.', {exact: true}).waitFor();
+    await page.getByRole('button', {name: 'Reload policy', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Discard and reload', exact: true}).click();
+    await page.locator('#ipv4-off-list').getByText('For: policy-laptop', {exact: true}).waitFor();
+
     // Headscale accepts case variants. A broad legacy rule must not disappear
     // from the editor or be mistaken for the implicit default.
     execFileSync('docker', ['exec', '-i', container, 'sh', '-c', 'cat > "$1"', 'write-policy', policyFile], {
@@ -204,7 +299,7 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
-    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL and mobile overflow.');
+    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, IPv4 choice and mobile overflow.');
   } finally {
     if (browser) await browser.close();
     try { docker('rm', '-f', '-v', container); } catch (_) {}
