@@ -88,9 +88,10 @@ class SplitTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         key_file = Path(cls.tmp.name) / "ui-key"
         key_file.write_text("synthetic-server-api-key")
-        cls.old = api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.UI_ORIGIN, api.CONFIG_PATH
+        cls.old = api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.DATA_DIRECTORY, api.CONFIG_PATH
         api.API_KEY_FILE = str(key_file)
-        api.APP_ORIGIN, api.UI_ORIGIN = COORD, ADMIN
+        api.APP_ORIGIN, api.DATA_DIRECTORY = COORD, cls.tmp.name
+        (Path(cls.tmp.name) / "admin-split.json").write_text(json.dumps({"adminOrigin": ADMIN}))
         config_file = Path(cls.tmp.name) / "config.yaml"
         config_file.write_text(json.dumps({"server_url": COORD}))
         api.CONFIG_PATH = str(config_file)
@@ -117,7 +118,7 @@ class SplitTests(unittest.TestCase):
         for server in cls.servers:
             server.shutdown()
             server.server_close()
-        api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.UI_ORIGIN, api.CONFIG_PATH = cls.old
+        api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.DATA_DIRECTORY, api.CONFIG_PATH = cls.old
         cls.tmp.cleanup()
 
     def setUp(self):

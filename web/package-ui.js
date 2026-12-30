@@ -263,6 +263,7 @@
     if (url.origin !== location.origin) return null;
     var value = url.pathname.replace(/\/$/, "");
     if (["/web", "/web/index.html", "/web/users"].includes(value)) return "users";
+    if (value === "/web/console.html") return "console";
     var entry = pages.find(function (item) { return value === "/web/" + item[0] + ".html"; });
     return entry ? entry[0] : null;
   }

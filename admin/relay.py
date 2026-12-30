@@ -17,12 +17,39 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DATA = "/app/data"
 SECRET_FILE = DATA + "/admin-relay-secret"
 COORD_CONFIG = DATA + "/admin-split.json"
+PENDING_CONFIG = DATA + "/admin-pending.json"
 ADMIN_CONFIG = DATA + "/admin-console.json"
 MAX_BODY = 1024 * 1024
 PASS_REQUEST_HEADERS = ("Accept", "Content-Type", "Origin", "X-Headscale-UI")
 DROP_RESPONSE_HEADERS = {"connection", "content-length", "transfer-encoding", "keep-alive", "upgrade",
                          "proxy-authenticate", "proxy-authorization", "trailer", "set-cookie"}
 SECRET_HEADER = "X-Headscale-Relay-Secret"
+MOVED_HEADER = "X-Headscale-Console-Moved"
+REFUSED_HEADER = "X-Headscale-Relay-Refused"
+# A policy change can take up to a minute while Headscale restarts.
+FORWARD_TIMEOUT = 75
+LOCAL_PAGE = "/web/console-connection"
+
+
+HTML_HEADERS = {"Content-Type": "text/html; charset=utf-8",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Headscale console</title>
+<style>:root{{color-scheme:light dark}}body{{max-width:36rem;margin:12vh auto;padding:0 1.5rem;font:16px/1.55 system-ui,sans-serif}}
+h1{{font-size:1.9rem;line-height:1.15}}a,button{{display:inline-block;margin:.5rem .75rem 0 0;padding:.6rem 1rem;border:1px solid;border-radius:.4rem;
+background:none;color:inherit;font:inherit;text-decoration:none;cursor:pointer}}</style></head><body>{}</body></html>"""
+CONNECTION_PAGE = PAGE.format("""<h1>The main Headscale is not answering</h1>
+<p>This app shows the console of another Headscale app on the same Cloudron. That app may be restarting, stopped, or no longer linked to this one.</p>
+<p><a href="/web/">Try again</a></p>
+<h2>Disconnect this console</h2>
+<p>The console goes back to the main Headscale address, and this app becomes a separate, empty Headscale. Devices are not changed.</p>
+<form method="post"><button>Disconnect</button></form>""")
+RESTARTING = """<p>This app is restarting as a separate Headscale. You can uninstall it from Cloudron, or open it again in a few seconds.</p>
+<p><a href="/web/">Open this app</a></p>"""
+DISCONNECTED_PAGE = PAGE.format("""<h1>Console disconnected</h1>
+<p>The console is available again on your main Headscale address.</p>""" + RESTARTING)
+DISCONNECTED_ALONE_PAGE = PAGE.format("""<h1>Console disconnected</h1>
+<p>The main Headscale did not answer, so its own console may still be closed. To reopen it, open that app's terminal in Cloudron and run <code>rm /app/data/admin-split.json</code>.</p>""" + RESTARTING)
 
 
 def origin(value):
@@ -71,7 +98,8 @@ def coordination_config():
     # Cloudron location, since the former can be customized.
     import yaml
 
-    data = read_json(COORD_CONFIG)
+    # While a new console awaits confirmation, the previous one still works.
+    data = read_json(COORD_CONFIG if os.path.lexists(COORD_CONFIG) else PENDING_CONFIG)
     if set(data) != {"adminOrigin"}:
         raise ValueError("admin-split.json must contain only adminOrigin")
     admin_origin = origin(data["adminOrigin"])
@@ -147,10 +175,8 @@ class RelayHandler(BaseHTTPRequestHandler):
     def reply(self, status, message, headers=None):
         payload = message.encode("utf-8")
         self.send_response(status)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Cache-Control", "no-store")
-        for name, value in (headers or {}).items():
+        for name, value in {"Content-Type": "text/plain; charset=utf-8", "Content-Length": str(len(payload)),
+                            "Cache-Control": "no-store", **(headers or {})}.items():
             self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
@@ -168,10 +194,17 @@ class RelayHandler(BaseHTTPRequestHandler):
         if self.server.role == "admin" and self.path == "/health" and self.command in ("GET", "HEAD"):
             self.reply(200, "pass")
             return
+        if self.server.role == "coordination" and self.path == "/pair" and self.command == "POST":
+            self.pair()
+            return
+        if self.server.role == "admin" and self.path == "/" and self.command in ("GET", "HEAD"):
+            # Cloudron only identifies users under /web.
+            self.reply(302, "", {"Location": "/web/"})
+            return
         try:
             config = self.server.config()
         except (OSError, ValueError, TypeError, KeyError, UnicodeError, ImportError):
-            self.reply(503, "Console is not configured")
+            self.refuse_configuration()
             return
         try:
             host = one_header(self.headers, "Host")
@@ -179,6 +212,22 @@ class RelayHandler(BaseHTTPRequestHandler):
             length = one_header(self.headers, "Content-Length")
             if one_header(self.headers, "Transfer-Encoding") is not None:
                 raise ValueError("unsupported transfer encoding")
+            if self.server.role == "coordination":
+                supplied = one_header(self.headers, SECRET_HEADER) or ""
+                if not hmac.compare_digest(supplied.encode("utf-8"), config["secret"].encode("ascii")):
+                    self.reply(403, "Relay authentication required", {REFUSED_HEADER: "1"})
+                    return
+                if self.path == "/console-origin" and self.command == "POST":
+                    self.pairing().move(self.read_json_body(int(length or "0")).get("adminOrigin"))
+                    self.reply(200, "ok")
+                    return
+                if self.path == "/release" and self.command == "POST":
+                    self.pairing().undo()
+                    self.reply(200, "ok")
+                    return
+                if host is not None and host.lower() != urllib.parse.urlsplit(config["admin_origin"]).netloc:
+                    self.reply(403, "Host denied", {MOVED_HEADER: "1"})
+                    return
             if request_origin and request_origin != config["admin_origin"]:
                 self.reply(403, "Origin denied")
                 return
@@ -192,16 +241,14 @@ class RelayHandler(BaseHTTPRequestHandler):
                 if peer != config["proxy_ip"] or app_id != config["app_id"] or not (remote_user and remote_user.strip()):
                     self.reply(403, "Cloudron authentication required")
                     return
-            else:
-                supplied = one_header(self.headers, SECRET_HEADER) or ""
-                if not hmac.compare_digest(supplied.encode("utf-8"), config["secret"].encode("ascii")):
-                    self.reply(403, "Relay authentication required")
-                    return
-            if self.server.role == "admin" and self.path in ("/", "/web"):
+            if self.server.role == "admin" and self.path == "/web":
                 self.reply(302, "", {"Location": "/web/"})
                 return
             if not canonical_web_path(self.path):
                 self.reply(404, "Not found")
+                return
+            if self.server.role == "admin" and os.environ.get("HEADSCALE_CONSOLE_ROLE") and self.path == LOCAL_PAGE:
+                self.connection_page(request_origin)
                 return
             size = int(length or "0")
             if size < 0 or size > MAX_BODY:
@@ -226,14 +273,95 @@ class RelayHandler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError, OverflowError):
             self.reply(400, "Invalid request")
         except (OSError, http.client.HTTPException):
-            self.reply(502, "Headscale console is unavailable")
+            self.unavailable()
 
-    def forward(self, target, headers, body):
-        connection = http.client.HTTPConnection(*target, timeout=30)
+    def refuse_configuration(self):
+        if self.server.role == "admin":
+            self.reply(503, "Console is not configured")
+        else:
+            self.reply(503, "Console is not configured", {REFUSED_HEADER: "1"})
+
+    def unavailable(self):
+        # A page load gets a way out; API callers keep a plain status.
+        if (self.server.role == "admin" and os.environ.get("HEADSCALE_CONSOLE_ROLE") and self.command == "GET" and
+                "text/html" in (self.headers.get("Accept") or "")):
+            self.reply(302, "", {"Location": LOCAL_PAGE})
+            return
+        self.reply(502, "Headscale console is unavailable")
+
+    def read_json_body(self, size):
+        if not 0 < size <= 4096:
+            raise ValueError("invalid request size")
+        self.connection.settimeout(10)
+        value = json.loads(self.rfile.read(size))
+        if not isinstance(value, dict):
+            raise ValueError("a JSON object is required")
+        return value
+
+    def pairing(self):
+        from console_pairing import ConsolePairing
+
+        return ConsolePairing(os.environ["CLOUDRON_APP_ORIGIN"], DATA)
+
+    def pair(self):
+        try:
+            from console_pairing import PairingError
+
+            size = int(one_header(self.headers, "Content-Length") or "0")
+            try:
+                status, result = 200, self.pairing().accept(self.read_json_body(size))
+            except PairingError as error:
+                status, result = error.status, {"message": str(error)}
+        except (ValueError, UnicodeError):
+            status, result = 400, {"message": "Invalid request"}
+        except (OSError, KeyError, ImportError):
+            status, result = 503, {"message": "Pairing is unavailable"}
+        self.reply(status, json.dumps(result), {"Content-Type": "application/json"})
+
+    def notify(self, path, value=None):
+        """Send the main app a message that the relay secret authenticates."""
+        config = self.server.config()
+        connection = http.client.HTTPConnection(config["upstream_host"], config["upstream_port"], timeout=10)
+        try:
+            connection.request("POST", path, json.dumps(value or {}),
+                               {SECRET_HEADER: config["secret"], "Content-Type": "application/json"})
+            return connection.getresponse().status == 200
+        finally:
+            connection.close()
+
+    def connection_page(self, request_origin):
+        if self.command == "POST":
+            # Browsers always send Origin with a form post.
+            if not request_origin:
+                self.reply(403, "Origin required")
+                return
+            try:
+                released = self.notify("/release")
+            except (OSError, ValueError, KeyError, http.client.HTTPException):
+                released = False
+            for path in (SECRET_FILE, ADMIN_CONFIG):
+                if os.path.lexists(path):
+                    os.unlink(path)
+            self.reply(200, DISCONNECTED_PAGE if released else DISCONNECTED_ALONE_PAGE, HTML_HEADERS)
+        elif self.command in ("GET", "HEAD"):
+            self.reply(200, CONNECTION_PAGE, HTML_HEADERS)
+        else:
+            self.reply(405, "Method not allowed")
+
+    def forward(self, target, headers, body, retry=True):
+        connection = http.client.HTTPConnection(*target, timeout=FORWARD_TIMEOUT)
         try:
             connection.request(self.command, self.path, body=body, headers=headers)
             response = connection.getresponse()
             payload = response.read()
+            if self.server.role == "admin" and response.status == 403 and response.getheader(MOVED_HEADER) and retry:
+                # Cloudron now serves this console at another address.
+                if self.notify("/console-origin", {"adminOrigin": self.server.config()["admin_origin"]}):
+                    self.forward(target, headers, body, retry=False)
+                    return
+            if os.environ.get("HEADSCALE_CONSOLE_ROLE") and response.getheader(REFUSED_HEADER):
+                self.unavailable()
+                return
             self.send_response(response.status)
             for name, value in response.getheaders():
                 if name.lower() not in DROP_RESPONSE_HEADERS:
@@ -248,11 +376,6 @@ class RelayHandler(BaseHTTPRequestHandler):
 
 def main():
     mode = sys.argv[1]
-    if mode == "coordination-origin":
-        print(coordination_config()["admin_origin"])
-        return
-    if mode == "coordination" and not os.path.exists(COORD_CONFIG):
-        return
     if mode not in ("coordination", "admin"):
         raise ValueError("unknown relay mode")
     server = ThreadingHTTPServer(("0.0.0.0", 8091 if mode == "coordination" else 8080), RelayHandler)

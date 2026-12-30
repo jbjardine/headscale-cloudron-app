@@ -155,7 +155,7 @@ class ProxyTests(unittest.TestCase):
             status, data, headers = self.request("/api/v1/package/info")
         self.assertEqual(status, 200)
         self.assertEqual(data, {"version": "0.29.4-3", "headscaleVersion": "0.29.4", "upstreamUiVersion": "2026.03.17",
-                                "coordinationOrigin": proxy.APP_ORIGIN, "consoleSeparated": proxy.CONSOLE_SEPARATED})
+                                "coordinationOrigin": proxy.APP_ORIGIN, "consoleSeparated": False})
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(self.request("/api/v1/package/info", {}, method="POST")[0], 405)
 
