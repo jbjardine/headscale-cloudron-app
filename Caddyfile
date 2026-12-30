@@ -1,33 +1,45 @@
 :8080 {
-	redir / /web/ 302
-
-	@uiApiKeyMutation {
-		path /web/api/v1/apikey*
-		method POST PUT PATCH DELETE
+	# The console relies on Cloudron sign-in, which only its reverse proxy adds.
+	@consoleOutsideProxy {
+		path /web*
+		not remote_ip {$HEADSCALE_CONSOLE_PEERS}
 	}
 
-	handle @uiApiKeyMutation {
-		header Content-Type application/json
-		respond `{"message":"Headscale API keys are managed by the Cloudron package"}` 403
-	}
+	# Keep this route block: outside it, Caddy sorts the handlers below ahead of
+	# the refusal.
+	route {
+		respond @consoleOutsideProxy 403
 
-	handle /web/api/* {
-		uri strip_prefix /web
-		reverse_proxy 127.0.0.1:8090
-	}
+		redir / /web/ 302
 
-	handle /web/config.js {
-		root * /run/headscale-ui
-		header Cache-Control "no-store"
-		rewrite * /config.js
-		file_server
-	}
+		@uiApiKeyMutation {
+			path /web/api/v1/apikey*
+			method POST PUT PATCH DELETE
+		}
 
-	handle_path /web* {
-		root * /app/code/ui/web
-		try_files {path} /index.html
-		file_server
-	}
+		handle @uiApiKeyMutation {
+			header Content-Type application/json
+			respond `{"message":"Headscale API keys are managed by the Cloudron package"}` 403
+		}
 
-	reverse_proxy * 127.0.0.1:8081
+		handle /web/api/* {
+			uri strip_prefix /web
+			reverse_proxy 127.0.0.1:8090
+		}
+
+		handle /web/config.js {
+			root * /run/headscale-ui
+			header Cache-Control "no-store"
+			rewrite * /config.js
+			file_server
+		}
+
+		handle_path /web* {
+			root * /app/code/ui/web
+			try_files {path} /index.html
+			file_server
+		}
+
+		reverse_proxy * 127.0.0.1:8081
+	}
 }

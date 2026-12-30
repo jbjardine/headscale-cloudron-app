@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.9-2 - 2026-12-30
+
+- Security: accept web console requests only through the Cloudron sign-in proxy. Updating is recommended.
+
 ## 0.29.9-1 - 2026-12-28
 
 - Update the official Tailscale gateway SDK to 1.106.7. Bump upstream Headscale to 0.29.9. Rebuild for updated alpine:3.25 digest.

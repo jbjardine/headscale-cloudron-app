@@ -269,6 +269,19 @@ if [ -e /app/data/admin-split.json ] || [ -L /app/data/admin-split.json ]; then
   export HEADSCALE_ADMIN_ORIGIN
 fi
 
+# Cloudron signs users in at its reverse proxy, so only that peer may open the
+# console. Direct Docker installs have no such address and, as documented, need
+# their own authentication proxy.
+if [ -n "${CLOUDRON_PROXY_IP:-}" ]; then
+  HEADSCALE_CONSOLE_PEERS="${CLOUDRON_PROXY_IP}"
+elif [ -n "${CLOUDRON:-}" ]; then
+  HEADSCALE_CONSOLE_PEERS="127.0.0.1"
+  echo "CLOUDRON_PROXY_IP is missing; the console stays closed" >&2
+else
+  HEADSCALE_CONSOLE_PEERS="0.0.0.0/0 ::/0"
+fi
+export HEADSCALE_CONSOLE_PEERS
+
 export XDG_DATA_HOME="${CADDY_DATA_DIR}"
 export XDG_CONFIG_HOME="${CADDY_CONFIG_DIR}"
 
