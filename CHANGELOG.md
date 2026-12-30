@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0 - 2026-12-30
+
+- Name your access rules: a grant, ACL or SSH rule can show a name such as “Proxmox access” instead of its number. The name stays with the rule when others are added or removed, and when the policy is saved or restored. It does not change what the rule allows.
+
 ## 1.0.0 - 2026-12-30
 
 - Put the console behind the Cloudron VPN: install the app twice and pair both from Settings, without a terminal. Devices stay connected. **Require VPN** needs Cloudron 10 or later.

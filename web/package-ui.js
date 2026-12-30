@@ -78,6 +78,15 @@
     return node;
   }
 
+  // Headscale ignores policy members that start with "#", so the name of an access
+  // rule is kept in the rule and follows it through every move, save and restore.
+  var RULE_NAME = "#name", RULE_NAME_LENGTH = 80;
+  function ruleName(rule) {
+    var value = rule && typeof rule === "object" && Object.prototype.hasOwnProperty.call(rule, RULE_NAME) ? rule[RULE_NAME] : "";
+    if (typeof value !== "string") return "";
+    return Array.from(value.replace(/[\s\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]+/g, " ").trim()).slice(0, RULE_NAME_LENGTH).join("").trim();
+  }
+
   function userName(user) {
     return user.displayName || user.name || user.email || "User " + user.id;
   }
@@ -590,7 +599,7 @@
     });
   }
 
-  window.HeadscalePackage = { api: api, element: element, userName: userName, registrationCode: registrationCode, copy: copy, showCreatedKey: showCreatedKey,
+  window.HeadscalePackage = { api: api, element: element, userName: userName, ruleName: ruleName, RULE_NAME: RULE_NAME, RULE_NAME_LENGTH: RULE_NAME_LENGTH, registrationCode: registrationCode, copy: copy, showCreatedKey: showCreatedKey,
     date: date, keyState: keyState, keyTable: keyTable, message: message, formDialog: formDialog,
     stored: stored, remember: remember, theme: theme, register: register, packageInfo: packageInfo,
     coordinationOrigin: coordinationOrigin };
