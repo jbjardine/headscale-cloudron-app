@@ -343,7 +343,9 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       var title = type === "acls" ? (exists ? "Edit ACL" : "Add ACL") : type === "ssh" ? (exists ? "Edit SSH access" : "Allow SSH access") : (exists ? "Edit access rule" : "Allow access");
       modal(title, "Save the rule, then review and apply it when you’re ready.", "Save to draft", function (body) {
         var controls = {}, ssh = type === "ssh", acl = type === "acls", advanced = advancedOptions();
-        if (exists && line.indexes.length > 1) body.appendChild(ui.element("p", "pkg-note", ruleName(type, line.indexes) + " are the same rule, split by IP version. Your changes apply to all of them: saving replaces them with one rule for the same addresses."));
+        controls[NAME] = field(body, "Rule name (optional)", "name", customName(original), {help: "Shown instead of the rule number. It does not change what the rule allows."});
+        controls[NAME].maxLength = NAME_LENGTH;controls[NAME].placeholder = "Proxmox access";controls.nameInitial = controls[NAME].value;
+        if (exists && line.indexes.length > 1) body.appendChild(ui.element("p", "pkg-note", (customName(original) ? ruleName(type, line) + " is saved as " + line.indexes.length + " rules" : ruleName(type, line) + " are the same rule") + ", split by IP version. Your changes apply to all of them: saving replaces them with one rule for the same addresses."));
         if (!ssh && allowsAll(state.draft)) body.appendChild(ui.element("p", "pkg-notice pkg-policy-warning", LAST_OPEN));
         if (ssh || acl) { controls.action = selectField(advanced, "Sign-in requirement", "action", ssh ? [["Allow access", "accept"], ["Check identity again", "check"]] : [["Allow access", "accept"]], original.action || "accept");controls.actionInitial = controls.action.value; }
         controls.src = choiceList(body, advanced, "src", "Who can connect?", original, sourceOptions(ssh), {rawLabel: "Source selectors", requiredMessage: "Choose who can connect."});
@@ -376,9 +378,9 @@ window.HeadscalePackage.register("policy", function (ui, page) {
           var label = ui.element("label", "pkg-check"), reverse = controls.reverse = ui.element("input");reverse.type = "checkbox";reverse.id = "policy-field-reverse";
           var opposites = exists ? oppositeRules(type, line) : [], single = opposites.length === 1 && opposites[0].plain ? opposites[0] : null, help = ui.element("p", "pkg-field-help");
           controls.opposite = single;reverse.checked = Boolean(single && single.inStep);
-          label.append(reverse, document.createTextNode(single ? "Update the reverse rule too (" + ruleName(type, single.indexes) + ")" : "Also allow the reverse direction"));
-          if (single) help.textContent = ruleName(type, single.indexes) + " already " + (single.indexes.length > 1 ? "allow" : "allows") + " the reverse direction: " + ruleText(type, single.rule) + ". Tick this to make " + (single.indexes.length > 1 ? "them match your changes, as one rule. Otherwise they stay as they are." : "it match your changes. Otherwise it stays as it is.");
-          else help.textContent = (opposites.length ? opposites.map(function (item) { return ruleName(type, item.indexes); }).join(" and ") + " already " + (opposites.length === 1 && opposites[0].indexes.length === 1 ? "allows" : "allow") + " the reverse direction and will not change. " : "") + "Adds a second rule so that the destinations can also open connections to the sources, on the same services. Replies never need it.";
+          label.append(reverse, document.createTextNode(single ? "Update the reverse rule too (" + ruleName(type, single) + ")" : "Also allow the reverse direction"));
+          if (single) help.textContent = ruleName(type, single) + " already " + (readsPlural(single) ? "allow" : "allows") + " the reverse direction: " + ruleText(type, single.rule) + ". Tick this to make " + (single.indexes.length > 1 ? "them match your changes, as one rule. Otherwise they stay as they are." : "it match your changes. Otherwise it stays as it is.");
+          else help.textContent = (opposites.length ? opposites.map(function (item) { return ruleName(type, item); }).join(" and ") + " already " + (opposites.length === 1 && !readsPlural(opposites[0]) ? "allows" : "allow") + " the reverse direction and will not change. " : "") + "Adds a second rule so that the destinations can also open connections to the sources, on the same services. Replies never need it.";
           help.id = "policy-field-reverse-help";reverse.setAttribute("aria-describedby", help.id);body.append(label, help);
         }
         body.appendChild(advanced);
@@ -403,7 +405,11 @@ window.HeadscalePackage.register("policy", function (ui, page) {
           if (!list(result.ip).length && (!result.app || !Object.keys(result.app).length)) setArray(result, "ip", controls.ip, true);
         }
         if (ssh) { setArray(result, "users", controls.users, true);optionalText("checkPeriod");setArray(result, "acceptEnv", controls.acceptEnv, false); }
+        if (controls[NAME].value !== controls.nameInitial) { result[NAME] = controls[NAME].value;result[NAME] = customName(result);if (!result[NAME]) delete result[NAME]; }
         var opposite = controls.reverse && controls.reverse.checked ? reverseRule(type, result) : null;
+        // An existing reverse rule keeps its own name; a new one is told apart from this rule.
+        if (opposite && controls.opposite) { if (own(controls.opposite.rule, NAME)) opposite[NAME] = controls.opposite.rule[NAME]; }
+        else if (opposite && customName(result)) opposite[NAME] = clip(customName(result), NAME_LENGTH - 10) + " (reverse)";
         if (!Array.isArray(state.draft[type])) state.draft[type] = [];
         var changes = exists ? [{indexes: line.indexes, rule: result}] : [], extra = exists ? [] : [result];
         if (opposite && controls.opposite) changes.push({indexes: controls.opposite.indexes, rule: opposite});
@@ -415,10 +421,16 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   }
   var LAST_OPEN = "Today every machine can reach every other machine. Once you apply this, only the connections in your rules are allowed. Everything else between machines stops.";
   function allowsAll(document) { return document.acls == null && document.grants == null; }
-  function ruleName(type, indexes) {
-    var name = type === "acls" ? "ACL" : type === "grants" ? "Grant" : "SSH rule", numbers = indexes.map(function (index) { return index + 1; });
-    return name + (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + numbers[numbers.length - 1];
+  var NAME = ui.RULE_NAME, NAME_LENGTH = ui.RULE_NAME_LENGTH, customName = ui.ruleName;
+  function clip(text, length) { return Array.from(text).slice(0, length).join("").trim(); }
+  function ruleKind(type) { return type === "acls" ? "ACL" : type === "grants" ? "Grant" : "SSH rule"; }
+  // How a sentence refers to a rule: by its name, or by its position without one.
+  function ruleName(type, line) {
+    var name = customName(line.rule), numbers = line.indexes.map(function (index) { return index + 1; });
+    if (name) return ruleKind(type) + " “" + name + "”";
+    return ruleKind(type) + (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + numbers[numbers.length - 1];
   }
+  function readsPlural(line) { return line.indexes.length > 1 && !customName(line.rule); }
   // What a rule allows in each IP version. A machine address belongs to one of
   // them; any other selector counts in both.
   function reach(type, rule) {
@@ -496,14 +508,14 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   function equivalent(type, a, b) {
     function key(rule) {
       var ends = endpoints(type, rule);if (!ends) return JSON.stringify(rule);
-      var rest = Object.keys(rule).filter(function (name) { return name !== "src" && name !== "dst"; }).sort().map(function (name) { return [name, name === "ip" ? list(rule.ip).slice().sort() : rule[name]]; });
+      var rest = Object.keys(rule).filter(function (name) { return name !== "src" && name !== "dst" && !name.startsWith("#"); }).sort().map(function (name) { return [name, name === "ip" ? list(rule.ip).slice().sort() : rule[name]]; });
       return JSON.stringify([ends, type === "acls" ? Array.from(new Set(rule.dst.map(function (value) { var part = splitPort(value);return (exactAddress(part.host) || part.host) + " " + part.ports; }))).sort() : 0, rest]);
     }
     return key(a) === key(b);
   }
   // Rules that already allow the opposite direction, whatever their ports.
   function oppositeRules(type, line) {
-    var rule = line.rule, ends = endpoints(type, rule), known = type === "acls" ? ["action", "proto", "src", "dst"] : ["src", "dst", "ip"], mirror = null;
+    var rule = line.rule, ends = endpoints(type, rule), known = (type === "acls" ? ["action", "proto", "src", "dst"] : ["src", "dst", "ip"]).concat(NAME), mirror = null;
     if (!ends) return [];
     try { mirror = reverseRule(type, rule); } catch (_) { /* This rule has no automatic reverse. */ }
     return ruleLines(type).map(function (item) {
@@ -647,7 +659,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   }
   function removeRule(type, line) {
     var opposites = type === "ssh" ? [] : oppositeRules(type, line), several = line.indexes.length > 1;
-    confirmAction("Remove " + ruleName(type, line.indexes) + "?", (several ? "They are the same rule, split by IP version, and are removed together. " : "") + "The removal only takes effect after you preview and apply the draft." + (opposites.length ? " The reverse direction stays allowed by " + opposites.map(function (item) { return ruleName(type, item.indexes); }).join(" and ") + "." : ""), "Remove from draft", function () { replaceLines(type, [{indexes: line.indexes, rule: null}]);return changed(type === "ssh" ? "#ssh-title" : "#access-title"); }, true);
+    confirmAction("Remove " + ruleName(type, line) + "?", (several ? (readsPlural(line) ? "They are the same rule, split by IP version, and are" : "It is saved as " + line.indexes.length + " rules, split by IP version. All are") + " removed together. " : "") + "The removal only takes effect after you preview and apply the draft." + (opposites.length ? " The reverse direction stays allowed by " + opposites.map(function (item) { return ruleName(type, item); }).join(" and ") + "." : ""), "Remove from draft", function () { replaceLines(type, [{indexes: line.indexes, rule: null}]);return changed(type === "ssh" ? "#ssh-title" : "#access-title"); }, true);
   }
   // One entry per machine, with a badge when only one of its addresses is covered.
   function selectorFact(parent, label, values, withPorts) {
@@ -662,7 +674,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     parent.appendChild(line);
   }
   function ruleCard(type, line, pending) {
-    var rule = line.rule, item = ui.element("div", "pkg-policy-item"), title = ruleName(type, line.indexes), full = title + ": " + ruleText(type, rule), object = Boolean(rule && typeof rule === "object" && !Array.isArray(rule));
+    var rule = line.rule, item = ui.element("div", "pkg-policy-item"), title = customName(rule) || ruleName(type, line), full = title + ": " + ruleText(type, rule), object = Boolean(rule && typeof rule === "object" && !Array.isArray(rule));
     heading(item, title, pending, type, line.indexes[0]);
     if (!object) item.appendChild(ui.element("p", "", readable(rule)));
     else {
@@ -703,7 +715,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     if (type === "groups") return "Group " + key + " — members: " + readable(value);
     if (!value || typeof value !== "object") return type + " — " + readable(value);
     if (type === "nodeAttrs") return (turnsOffIPv4(value) && onlyIPv4(value) ? "VPN IPv4 off" : "Node attributes: " + readable(value.attr)) + " — for: " + selectorText(value.target, false, true);
-    return (type === "grants" ? "Grant" : type === "acls" ? "ACL" : "SSH") + " — sources: " + selectorText(value.src, false, true) + " → destinations: " + selectorText(value.dst, type === "acls", true) +
+    return (type === "ssh" ? "SSH" : ruleKind(type)) + (customName(value) ? " “" + customName(value) + "”" : "") + " — sources: " + selectorText(value.src, false, true) + " → destinations: " + selectorText(value.dst, type === "acls", true) +
       (type === "grants" ? "; IP: " + readable(value.ip) + (own(value, "via") ? "; via: " + readable(value.via) : "") + (own(value, "app") ? "; app: " + readable(value.app) : "") : type === "acls" ? "; action: " + readable(value.action) + "; protocol: " + readable(value.proto || "default") : "; action: " + readable(value.action) + "; accounts: " + readable(value.users) + (own(value, "checkPeriod") ? "; check period: " + readable(value.checkPeriod) : "") + (own(value, "acceptEnv") ? "; environment: " + readable(value.acceptEnv) : ""));
   }
   function summary() {
@@ -727,10 +739,10 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     var names = [];
     function contains(values, target) { return list(values).some(function (value) { return typeof value === "string" && value.trim().toLowerCase() === target; }); }
     list(document.acls).forEach(function (rule, index) {
-      if (rule && typeof rule.action === "string" && rule.action.trim().toLowerCase() === "accept" && contains(rule.src, "*") && contains(rule.dst, "*:*") ) names.push("ACL " + (index + 1));
+      if (rule && typeof rule.action === "string" && rule.action.trim().toLowerCase() === "accept" && contains(rule.src, "*") && contains(rule.dst, "*:*") ) names.push(ruleName("acls", {rule: rule, indexes: [index]}));
     });
     list(document.grants).forEach(function (rule, index) {
-      if (rule && contains(rule.src, "*") && contains(rule.dst, "*") && contains(rule.ip, "*")) names.push("Grant " + (index + 1));
+      if (rule && contains(rule.src, "*") && contains(rule.dst, "*") && contains(rule.ip, "*")) names.push(ruleName("grants", {rule: rule, indexes: [index]}));
     });
     return names;
   }

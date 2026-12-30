@@ -1,6 +1,7 @@
 import copy
 import http.client
 import io
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -145,14 +146,14 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(self.manager.marker_path.exists())
         self.send_signal.assert_not_called()
 
-    def rejection(self, body, code=400):
+    def rejection(self, body, code=400, policy=b"{}"):
         """The message shown when Headscale answers a policy check with this body."""
         if isinstance(body, str):
             body = json.dumps({"code": 3, "message": body, "details": []}).encode()
         def refuse(*args, **kwargs):
             raise urllib.error.HTTPError("/api/v1/policy/check", code, "invalid", {}, io.BytesIO(body))
         with patch.object(self.manager, "api", refuse), self.assertRaises(SettingsError) as error:
-            self.manager._validate(b"{}")
+            self.manager._validate(policy)
         self.assertIsNone(error.exception.__cause__)
         return error.exception.status, str(error.exception)
 
@@ -182,6 +183,32 @@ class PolicyTests(unittest.TestCase):
                          'Headscale rejected the policy: unknown field: "foo".')
         self.assertEqual(self.rejection('parsing policy: multiple errors:\n\tunknown a\n\tunknown b')[1],
                          "Headscale rejected the policy: multiple errors: unknown a; unknown b.")
+
+    def test_named_rule_is_called_by_its_name(self):
+        reason = ('parsing policy: parsing policy from bytes: json: cannot unmarshal JSON string into Go v2.'
+                  'ProtocolPort within "/grants/1/ip/0": port range "99999": port number out of range')
+        for name, shown in (("Accès  Proxmox\n", "Grant “Accès Proxmox”: "), ("x" * 90, "Grant “" + "x" * 80 + "”: "),
+                            (" \u202e", "Grant 2: "), ({"name": "web"}, "Grant 2: "), (None, "Grant 2: ")):
+            with self.subTest(name=name):
+                policy = json.dumps({"grants": [{"#name": "Other"}, {"#name": name}]}).encode()
+                message = self.rejection(reason, policy=policy)[1]
+                self.assertTrue(message.startswith("Headscale rejected the policy: " + shown + "port range"), message)
+        self.assertIn(": Grant 2: ", self.rejection(reason, policy=b'{"grants": {}}')[1])
+
+    def test_names_stay_with_their_rules_through_save_restore_and_device_removal(self):
+        document = self.changed()
+        document["grants"] = [{"#name": "NAS", "src": ["192.0.2.9", "192.0.2.8"], "dst": ["192.0.2.3"], "ip": ["tcp:443"]},
+                              {"#name": "Accès Proxmox", "src": ["192.0.2.8"], "dst": ["192.0.2.4"], "ip": ["tcp:8006"]}]
+        saved = self.manager.save({"revision": self.manager.public()["revision"], "document": document})
+        self.assertEqual(saved["document"]["grants"], document["grants"])
+        document["grants"].reverse()
+        moved = self.manager.save({"revision": saved["revision"], "document": document})
+        self.assertEqual([rule["#name"] for rule in moved["document"]["grants"]], ["Accès Proxmox", "NAS"])
+        restored = self.manager.restore({"revision": moved["revision"]})
+        self.assertEqual(restored["document"], saved["document"])
+        remaining = _without_addresses(restored["document"], {ipaddress.ip_address("192.0.2.9")})
+        self.assertEqual([(rule["#name"], rule["src"]) for rule in remaining["grants"]],
+                         [("NAS", ["192.0.2.8"]), ("Accès Proxmox", ["192.0.2.8"])])
 
     def test_unusable_reason_falls_back_to_the_general_message(self):
         general = (400, "Headscale rejected the policy; check its rules and tests")

@@ -39,7 +39,7 @@ import yaml
 
 import derp_config
 from derp_settings import ConfigManager, headscale_accepts, listener_problem
-from policy_settings import SettingsError, _atomic_write, _canonical, _locked, _name_fold, _revision
+from policy_settings import SettingsError, _atomic_write, _canonical, _locked, _name_fold, _revision, rule_label
 
 DIRECTORY = "/app/data/ip-versions"
 DEFAULT_PREFIX = "fd7a:115c:a1e0::/48"
@@ -294,7 +294,7 @@ class PolicyReader:
             rules = self.document.get(section)
             for index, rule in enumerate(rules if isinstance(rules, list) else []):
                 if isinstance(rule, dict):
-                    yield section, "%s %d" % (label, index + 1), rule
+                    yield section, rule_label(label, index, rule), {key: value for key, value in rule.items() if not key.startswith("#")}
 
     def _tests(self):
         for section, label in (("tests", "Policy test"), ("sshTests", "SSH test")):

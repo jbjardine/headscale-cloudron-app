@@ -175,6 +175,15 @@ class ManagerTests(unittest.TestCase):
         self.save(True)
         self.assertEqual(self.addresses()[5][1], six("5"))  # Outside the range of the rule.
 
+    def test_the_name_of_a_rule_does_not_change_what_it_allows(self):
+        self.policy({"grants": [{"src": ["100.64.0.1"], "dst": ["100.64.0.4"], "ip": ["*"], "#name": "Four"},
+                                {"src": [six("1")], "dst": [six("4")], "ip": ["*"], "#name": six("2")}]})
+        self.server.reload()
+        self.assertEqual(self.manager.public()["blocking"], [])
+        self.policy({"grants": [{"src": [six("1")], "dst": [six("4")], "ip": ["*"], "#name": "Six"}]})
+        self.server.reload()
+        self.assertTrue(self.manager.public()["blocking"][0].startswith("Grant “Six” "), self.manager.public()["blocking"])
+
     def test_a_bracketed_range_in_a_destination_names_an_address(self):
         self.save(False)
         self.server.sql("INSERT INTO nodes VALUES (5, 'mkey:5', '100.64.0.5', NULL)")

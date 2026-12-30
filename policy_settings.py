@@ -32,6 +32,7 @@ RESTART_TIMEOUT = 30.0
 RECOVERY_TIMEOUT = 30.0
 START_STATE = Path("/run/headscale/start-state")
 MAX_REASON_LENGTH = 400
+MAX_NAME_LENGTH = 80
 REJECTION_HINTS = (
     ("group not defined in policy", "Create this group first, or remove it from the rule."),
     (r"tag not found|tag \S+ not found", 'Add this tag to the policy\'s "tagOwners" section first; this page cannot edit that section.'),
@@ -147,16 +148,30 @@ def _revision(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _rule_position(match):
-    # The console numbers rules from 1.
+def rule_label(title, index, rule):
+    """What the console calls a rule: its own name, or its position from 1.
+
+    Headscale ignores members that start with "#", so the name is kept in the rule.
+    """
+    name = rule.get("#name") if isinstance(rule, dict) else None
+    if isinstance(name, str):
+        name = re.sub(r"[\s\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]+", " ", name).strip()[:MAX_NAME_LENGTH].strip()
+        if name:
+            return "%s “%s”" % (title, name)
+    return "%s %d" % (title, index + 1)
+
+
+def _rule_position(match, document):
     parts = match.group(1).split("/")
     title = {"acls": "ACL", "grants": "Grant", "ssh": "SSH rule"}.get(parts[0])
     if title and len(parts) > 1 and parts[1].isdecimal():
-        return "%s %d: " % (title, int(parts[1]) + 1)
+        index, rules = int(parts[1]), document.get(parts[0])
+        rule = rules[index] if isinstance(rules, list) and index < len(rules) else None
+        return rule_label(title, index, rule) + ": "
     return parts[0] + ": "
 
 
-def _rejection_message(error):
+def _rejection_message(error, document):
     """Explain a policy refusal on one line, using Headscale's own reason."""
     fallback = "Headscale rejected the policy; check its rules and tests"
     try:
@@ -173,7 +188,8 @@ def _rejection_message(error):
         if line:
             text += (" " if text.endswith(":") else "; " if text else "") + line
     text = re.sub(r"^(?:parsing policy: )?(?:parsing policy from bytes: )?", "", text)
-    text = re.sub(r'json: cannot unmarshal JSON \w+ into Go \S+ within "/([^"]*)": ', _rule_position, text)
+    text = re.sub(r'json: cannot unmarshal JSON \w+ into Go \S+ within "/([^"]*)": ',
+                  lambda match: _rule_position(match, document), text)
     text = re.sub(r"\bhskey-[\w-]+|\bBearer [^\s\"'),;]+", "[hidden]", text)
     text = re.sub(r"(?<![\w./-])/(?:app|data|etc|home|opt|proc|root|run|srv|tmp|usr|var)/[^\s\"':;,]*", "[file]", text)
     if not text:
@@ -461,7 +477,11 @@ class PolicyManager:
             self.api("POST", "/api/v1/policy/check", {"policy": raw.decode("utf-8")}, timeout=timeout)
         except urllib.error.HTTPError as error:
             if 400 <= error.code < 500 and error.code not in (401, 403, 404):
-                raise SettingsError(400, _rejection_message(error)) from None
+                try:
+                    document = self._parse(raw)
+                except SettingsError:
+                    document = {}
+                raise SettingsError(400, _rejection_message(error, document)) from None
             raise SettingsError(503, "Headscale policy validation is unavailable") from None
         except (OSError, UnicodeError, ValueError, TypeError):
             raise SettingsError(503, "Headscale policy validation is unavailable") from None

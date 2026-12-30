@@ -77,6 +77,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     if (typeof value === "string") return matchLevel(value, node, ports, aliases);
     if (!value || typeof value !== "object") return 0;
     return Object.keys(value).reduce(function (level, field) {
+      if (field.startsWith("#")) return level; // A rule's name or note, not a selector.
       var child = Array.isArray(value) ? ports : typeof ports === "function" ? ports(field) : false;
       return Math.max(level, usage(value[field], node, aliases, child));
     }, 0);
@@ -112,15 +113,16 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         else if (Array.isArray(value)) value.forEach(function (rule, index) {
           // Rules kept apart for IPv4 and IPv6 read the same: name them on one line.
           var text = ruleText(rule, section === "acls"), level = usage(rule, node, aliases, ports), label = labels[section] || section;if (!level) return;
-          var line = text && found.find(function (item) { return item.level === level && item.label === label && item.text === text; });
-          if (line) line.numbers.push(index + 1);else found.push({level: level, label: label, text: text, numbers: [index + 1],
+          var name = ui.ruleName(rule);
+          var line = text && found.find(function (item) { return item.level === level && item.label === label && item.name === name && item.text === text; });
+          if (line) line.numbers.push(index + 1);else found.push({level: level, label: label, name: name, text: text, numbers: [index + 1],
             removable: (ends[section] || []).some(function (field) { return usage(rule[field], node, aliases, section === "acls" && field === "dst") === 2; })});
         });
         else add(usage(value, node, aliases, false), "Policy section " + section);
       });
       found.forEach(function (item) {
         var numbers = item.numbers, last = numbers[numbers.length - 1];
-        add(item.level, item.label + (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + last + (item.text ? " (" + item.text + ")" : ""), item.removable);
+        add(item.level, item.label + (item.name ? " “" + item.name + "”" : (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + last) + (item.text ? " (" + item.text + ")" : ""), item.removable);
       });
     } else result.unchecked.push("access policy");
     if (replies[1].status === "fulfilled") ((replies[1].value.settings || {}).rules || []).forEach(function (rule) {

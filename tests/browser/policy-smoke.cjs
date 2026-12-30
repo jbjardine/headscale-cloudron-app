@@ -85,7 +85,7 @@ async function main() {
     await page.getByRole('button', {name: 'Allow SSH access', exact: true}).click();
     dialog = page.getByRole('dialog');
     assert.equal(await dialog.locator('.pkg-policy-advanced').getAttribute('open'), null);
-    assert.equal(await dialog.getByRole('textbox').count(), 0);
+    assert.equal(await dialog.getByRole('textbox').count(), 1, 'Only the name is typed outside the advanced options');
     await dialog.getByRole('button', {name: 'Save to draft'}).click();
     await dialog.getByText('Choose who can connect.', {exact: true}).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.id), 'policy-field-pick-src');
@@ -320,6 +320,58 @@ async function main() {
     await page.getByRole('dialog').getByRole('button', {name: 'Discard and reload', exact: true}).click();
     await rules.getByRole('button', {name: 'Edit Grant 1: policy-laptop → policy-nas (tcp:22)', exact: true}).waitFor();
 
+    // A name replaces the number and stays with its rule, not with its position.
+    const titles = () => rules.locator('[data-policy-entry^="grants:"]').evaluateAll(nodes => nodes.map(node => node.firstChild.textContent));
+    const ruleNamed = page.getByRole('dialog').getByLabel('Rule name (optional)', {exact: true});
+    const unnamed = (await (await request.get(api + '/package/policy')).json()).document;
+    await rules.getByRole('button', {name: /^Edit Grant 1: /}).click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'policy-field-name');
+    await ruleNamed.fill('  Accès   Proxmox ');
+    await capture('policy-rule-name-edit');
+    await save();
+    assert.deepEqual(await titles(), ['Accès Proxmox', 'Grant 2', 'Grant 3'], 'The reverse rule keeps its own title');
+    await rules.getByRole('button', {name: /^Edit Grant 2: /}).click();
+    await page.getByRole('dialog').getByLabel('Update the reverse rule too (Grant “Accès Proxmox”)', {exact: true}).waitFor();
+    await ruleNamed.fill('Retour');
+    await save();
+    await page.getByRole('button', {name: 'Allow access', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    await ruleNamed.fill('Photos');
+    await dialog.getByLabel('Who can connect?', {exact: true}).selectOption('tag:policy-qa');
+    await dialog.getByLabel('Which devices can they reach?', {exact: true}).selectOption({label: 'policy-nas'});
+    await dialog.getByLabel('Which service or port?', {exact: true}).selectOption('tcp:443');
+    await dialog.getByLabel('Also allow the reverse direction', {exact: true}).check();
+    await save();
+    assert.deepEqual(await titles(), ['Accès Proxmox', 'Retour', 'Grant 3', 'Photos', 'Photos (reverse)']);
+    await capture('policy-rule-names', true);
+    await rules.getByRole('button', {name: /^Remove Grant 3: /}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Remove from draft', exact: true}).click();
+    assert.deepEqual(await titles(), ['Accès Proxmox', 'Retour', 'Photos', 'Photos (reverse)']);
+    await page.getByRole('button', {name: 'Preview changes', exact: true}).click();
+    await page.locator('#change-summary').getByText(/^Grant “Accès Proxmox” — sources: policy-laptop/).waitFor();
+    await page.getByRole('button', {name: 'Confirm and apply', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Apply policy', exact: true}).click();
+    await page.getByText('Policy applied. The saved version is shown below.', {exact: true}).waitFor({timeout: 60000});
+    await page.reload();
+    await rules.getByText('Photos (reverse)', {exact: true}).waitFor();
+    assert.deepEqual(await titles(), ['Accès Proxmox', 'Retour', 'Photos', 'Photos (reverse)']);
+    assert.deepEqual(JSON.parse(readPolicy()).grants.slice(0, 2),
+      [{...unnamed.grants[0], '#name': 'Accès Proxmox'}, {...unnamed.grants[1], '#name': 'Retour'}], 'Only the name is added to a rule');
+    // An empty name brings the number back; restoring brings the names back.
+    await rules.getByRole('button', {name: /^Edit Accès Proxmox: /}).click();
+    await ruleNamed.fill('');
+    await save();
+    assert.deepEqual(await titles(), ['Grant 1', 'Retour', 'Photos', 'Photos (reverse)']);
+    await page.getByRole('button', {name: 'Reload policy', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Discard and reload', exact: true}).click();
+    await rules.getByText('Accès Proxmox', {exact: true}).waitFor();
+    for (const expected of [['Grant 1', 'Grant 2', 'Grant 3'], ['Accès Proxmox', 'Retour', 'Photos', 'Photos (reverse)'], ['Grant 1', 'Grant 2', 'Grant 3']]) {
+      await page.getByRole('button', {name: 'Restore previous version', exact: true}).click();
+      await page.getByRole('dialog').getByRole('button', {name: 'Restore previous version', exact: true}).click();
+      await page.getByRole('dialog').waitFor({state: 'hidden', timeout: 60000});
+      assert.deepEqual(await titles(), expected);
+    }
+
     // OIDC references are URLs, not networks. Stub only the directory answers.
     const issuer = 'https://id.example.test/abc';
     await page.route('**/web/api/v1/user', route => route.fulfill({json: {users: [
@@ -535,7 +587,7 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
-    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, one line per machine, reverse rules, keyboard choices, draft markers, IPv4 choice, rules of deleted machines and mobile overflow.');
+    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, one line per machine, reverse rules, rule names, keyboard choices, draft markers, IPv4 choice, rules of deleted machines and mobile overflow.');
   } finally {
     if (browser) await browser.close();
     try { docker('rm', '-f', '-v', container); } catch (_) {}
