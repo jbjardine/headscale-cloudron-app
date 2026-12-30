@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.9-2 - 2026-12-30
+
+- Rewrite the store listing and the first steps shown after installation, with new images of the console.
+- Add two setup reminders: limit who can open the console, and review the default access rules.
+- Keep the listing text in DESCRIPTION.md and POSTINSTALL.md.
+
 ## 0.29.9-1 - 2026-12-28
 
 - Update the official Tailscale gateway SDK to 1.106.7. Bump upstream Headscale to 0.29.9. Rebuild for updated alpine:3.25 digest.

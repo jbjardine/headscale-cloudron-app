@@ -1,6 +1,77 @@
 {
   "stable": true,
   "versions": {
+    "0.29.9-2": {
+      "manifest": {
+        "id": "io.github.jbjardine.headscale-cloudron-app",
+        "title": "Headscale",
+        "author": "Headscale authors",
+        "description": "Headscale connects your computers, phones and servers in a private VPN that you run from your own Cloudron. Devices use the official Tailscale apps, while Headscale replaces Tailscale's hosted coordination service. This package adds a web console to manage it.\n\n## Connect devices\n\n- Add an iPhone, iPad, Android, Mac, Windows or Linux device with a step-by-step guide.\n- Enroll servers and scripts with single-use, reusable or temporary-machine keys.\n- Let people enroll by signing in from their browser. This needs OpenID Connect (OIDC) in the configuration file, separate from Cloudron sign-in.\n\n## Decide who reaches what\n\n- Limit access to chosen devices and ports with groups and access rules.\n- Choose who may open Tailscale SSH sessions, and with which system accounts.\n- Approve subnet routes (access to a local network) and exit nodes (internet access through another device) before they are used.\n- Review policy changes before applying them, and restore the previous version if needed.\n\n## Administer it from Cloudron\n\n- Cloudron sign-in protects the console. Everyone allowed to open the app can administer the network, so allow administrators only.\n- The database, configuration and keys are part of Cloudron backups.\n\n## Optional parts, off by default\n\n- Tailscale gateway: forward selected TCP ports from an official Tailscale network to your Headscale machines.\n- DERP relay: run your own relay for devices that cannot connect directly. By default, they use Tailscale's public relays.\n\n## Good to know\n\n- Requires Cloudron 9.1 or later.\n- All devices can reach each other until you add access rules.\n- This is a community package. Headscale is an independent project, not affiliated with Tailscale.\n\nDocumentation: https://github.com/jbjardine/headscale-cloudron-app#readme\n\nIssues: https://github.com/jbjardine/headscale-cloudron-app/issues\n",
+        "tagline": "Self-hosted VPN control server for Tailscale devices",
+        "manifestVersion": 2,
+        "version": "0.29.9-2",
+        "upstreamVersion": "0.29.9",
+        "website": "https://headscale.net/",
+        "documentationUrl": "https://github.com/jbjardine/headscale-cloudron-app#readme",
+        "contactEmail": "jbjardine@users.noreply.github.com",
+        "healthCheckPath": "/health",
+        "httpPort": 8080,
+        "configurePath": "/web",
+        "iconUrl": "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/icon.png",
+        "tags": [
+          "vpn",
+          "tailscale",
+          "headscale",
+          "wireguard",
+          "networking"
+        ],
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/01-overview.png",
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/02-connect.png",
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/03-access.png",
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/04-devices.png",
+          "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/05-gateway.png"
+        ],
+        "minBoxVersion": "9.1.0",
+        "packagerName": "jbjardine",
+        "packagerUrl": "https://github.com/jbjardine/headscale-cloudron-app",
+        "postInstallMessage": "Connect a first Linux or Windows computer:\n\n1. Open the [console]($CLOUDRON-APP-ORIGIN/web/) and sign in with Cloudron.\n2. In **Users**, select **New user** and create a user.\n3. In that user's entry, select **Create enrollment key**. On the next page, select **Create enrollment key** again.\n4. Select **Copy connection command (includes key)**.\n5. Install Tailscale on the computer and run the command, with `sudo` on Linux or in PowerShell on Windows.\n6. Check that the computer is **Online** in **Devices**.\n\nTo let people enroll their own devices by signing in, configure OIDC in `/app/data/config.yaml` and limit who may enroll. They only need the server address `$CLOUDRON-APP-ORIGIN`, not access to the console. See the [setup notes](https://github.com/jbjardine/headscale-cloudron-app#add-a-machine).\n",
+        "checklist": {
+          "limit-console-access": {
+            "message": "Everyone allowed to open this app can administer the network. In the app's access control settings, allow administrators only. Leave **Require VPN** off so that devices can connect."
+          },
+          "review-access-rules": {
+            "message": "All devices can reach each other until you add access rules. Open **Access policy** to add the first rule, or keep the default."
+          }
+        },
+        "addons": {
+          "localstorage": {
+            "sqlite": {
+              "paths": [
+                "/app/data/db.sqlite"
+              ]
+            }
+          },
+          "proxyAuth": {
+            "path": "/web"
+          }
+        },
+        "capabilities": [],
+        "udpPorts": {
+          "DERP_PORT": {
+            "title": "DERP STUN Port",
+            "description": "UDP port for embedded DERP STUN (optional)",
+            "defaultValue": 3479,
+            "containerPort": 3478
+          }
+        },
+        "changelog": "- Rewrite the store listing and the first steps shown after installation, with new images of the console. Add two setup reminders: limit who can open the console, and review the default access rules. Keep the listing text in DESCRIPTION.md and POSTINSTALL.md.",
+        "dockerImage": "ghcr.io/jbjardine/headscale-cloudron-app:v0.29.9-2"
+      },
+      "creationDate": "Wed, 30 Dec 2026 00:00:00 GMT",
+      "ts": "Wed, 30 Dec 2026 00:00:00 GMT",
+      "publishState": "testing"
+    },
     "0.29.9-1": {
       "manifest": {
         "id": "io.github.jbjardine.headscale-cloudron-app",
