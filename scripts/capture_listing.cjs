@@ -136,6 +136,10 @@ function apiResponse(method, url) {
     case 'package/info': return packageInfo();
     case 'package/gateway': return gateway;
     case 'package/policy': return {document: policyDocument, revision: 'e3'.repeat(32), rollbackAvailable: true, implicitAllowAll: false};
+    case 'package/relay': return {editable: true, revision: 'b4'.repeat(32), enabled: false, running: false, ipv4: '', ipv6: '', publicRelays: true,
+      verifyClients: true, otherMaps: 0, stunPort: 3479, regionId: 999, stunUnreached: null};
+    case 'package/ip-versions': return {editable: true, revision: 'a7'.repeat(32), ipv6: true, devices: nodes.length, leftover: 0,
+      blocking: [], mentions: [], saved: null, notice: null};
     case 'package/routes': return {nodes: sortedNodes.map(node => ({id: node.id, name: node.givenName, availableRoutes: node.availableRoutes,
       approvedRoutes: node.approvedRoutes, subnetRoutes: node.subnetRoutes, revision: node.id.padStart(2, '0').repeat(32)}))};
     default: return null;
@@ -207,7 +211,7 @@ const SHOTS = [
     await page.locator('#connection-status').getByText('running', {exact: true}).waitFor();
   }},
   {name: 'settings', view: 'settings', async steps(page) {
-    await page.getByText('Advanced options').click();
+    await page.getByText('Advanced options').first().click();
     await page.getByText('Headscale is responding.').waitFor();
   }},
   {name: 'mobile-devices', view: 'devices', viewport: PHONE},
