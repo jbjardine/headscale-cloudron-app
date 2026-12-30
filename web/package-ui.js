@@ -270,7 +270,9 @@
 
   function updateNavigation(name) {
     document.querySelectorAll(".pkg-sidebar nav a").forEach(function (link) {
-      if (route(new URL(link.href)) === name) link.setAttribute("aria-current", "page");
+      var target = route(new URL(link.href));
+      if (target === name) link.setAttribute("aria-current", "page");
+      else if (name === "console" && target === "settings") link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     });
   }

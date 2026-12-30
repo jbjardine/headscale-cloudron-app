@@ -1,12 +1,12 @@
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
 import unittest
 import urllib.parse
 from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -29,7 +29,7 @@ class PairingTests(unittest.TestCase):
         self.main = ConsolePairing(MAIN, self.directories[0].name, MAIN_ID)
         self.console = ConsolePairing(CONSOLE, self.directories[1].name, CONSOLE_ID)
         # The main app's real relay, reached under its app ID like on Cloudron.
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
+        self.server = relay.RelayServer(("127.0.0.1", 0), relay.RelayHandler)
         self.server.role = "coordination"
         self.server.config = lambda: {"admin_origin": self.main.admin_origin(), "secret": self.main.secret.read_text().strip()}
         self.server.local_target = ("127.0.0.1", 1)
@@ -56,7 +56,8 @@ class PairingTests(unittest.TestCase):
 
     def approve(self):
         request = query(self.console.start({"coordinationOrigin": "headscale.example.test/web/"}, False)["url"])
-        return query(self.main.authorize(request)["url"])
+        state, console = request["request"].split(".", 1)
+        return query(self.main.authorize({"state": state, "console": console})["url"])
 
     def pair(self):
         self.console.complete(self.approve())()
@@ -165,6 +166,31 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(self.main.admin_origin(), "https://moved.example.test")
         self.assertEqual(self.post("/release", {}, proof)[0], 200)
         self.assertEqual(self.main.state(), "single")
+
+    def test_release_answers_again_after_the_console_was_already_released(self):
+        self.pair()
+        self.main.undo()
+        self.assertEqual(self.post("/release", {})[0], 200)
+
+    def test_plain_http_install_keeps_its_console_but_cannot_pair(self):
+        direct = ConsolePairing("http://192.0.2.10:8080/", self.directories[0].name, MAIN_ID)
+        self.assertEqual((direct.state(), direct.allowed_origins()), ("single", {"http://192.0.2.10:8080"}))
+        with self.assertRaises(PairingError):
+            direct.start({"coordinationOrigin": MAIN}, False)
+        with self.assertRaises(PairingError):
+            direct.authorize({"console": CONSOLE, "state": "s" * 43})
+
+    def test_callers_cannot_exhaust_the_relay(self):
+        address = ("127.0.0.1", self.server.server_port)
+        with patch.object(relay, "HEADER_DEADLINE", 1):
+            idle = [socket.create_connection(address, timeout=5) for _ in range(relay.MAX_CONNECTIONS + 5)]
+            for connection in idle:
+                self.assertEqual(connection.recv(1), b"")
+                connection.close()
+        with socket.create_connection(address, timeout=5) as connection:
+            connection.sendall(b"POST /pair HTTP/1.0\r\n" + b"X-Fill: " + b"a" * 60000 + b"\r\nX-More: " + b"a" * 6000 + b"\r\n\r\n")
+            self.assertIn(b" 431 ", connection.recv(200))
+        self.assertEqual(self.post("/pair", {})[0], 403)
 
 
 if __name__ == "__main__":

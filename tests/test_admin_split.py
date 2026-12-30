@@ -100,11 +100,11 @@ class SplitTests(unittest.TestCase):
         cls.api = ThreadingHTTPServer(("127.0.0.1", 0), QuietApi)
         cls.local = ThreadingHTTPServer(("127.0.0.1", 0), LocalWeb)
         cls.local.api_port = cls.api.server_port
-        cls.coord = ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
+        cls.coord = relay.RelayServer(("127.0.0.1", 0), relay.RelayHandler)
         cls.coord.role = "coordination"
         cls.coord.local_target = ("127.0.0.1", cls.local.server_port)
         cls.coord.config = lambda: {"admin_origin": ADMIN, "secret": SECRET}
-        cls.admin = ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
+        cls.admin = relay.RelayServer(("127.0.0.1", 0), relay.RelayHandler)
         cls.admin.role = "admin"
         cls.admin_settings = {"admin_origin": ADMIN, "secret": SECRET, "proxy_ip": "127.0.0.1",
                               "app_id": APP_ID, "upstream_host": "127.0.0.1", "upstream_port": cls.coord.server_port}

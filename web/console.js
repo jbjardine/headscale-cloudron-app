@@ -3,6 +3,8 @@ window.HeadscalePackage.register("console", function (ui, page) {
   var $ = page.id, api = "/api/v1/package/console";
   var views = ["single", "approve", "connecting", "waiting", "confirm", "separated"];
   var query = page.url.searchParams;
+  var request = query.get("request") || "", dot = request.indexOf(".");
+  var asked = dot > 0 ? {state: request.slice(0, dot), console: request.slice(dot + 1)} : null;
 
   function show(name) {
     $("loading").hidden = true;
@@ -13,7 +15,7 @@ window.HeadscalePackage.register("console", function (ui, page) {
     if (button) button.disabled = true;
     ui.message("");
     try { return await ui.api(api + "/" + action, {method: "POST", body: body || {}}); }
-    catch (error) { ui.message(error.message, true);throw error; }
+    catch (error) { ui.message(error.message, true);$("message").scrollIntoView({block: "nearest"});throw error; }
     finally { if (button) button.disabled = false; }
   }
   // Reported by post(); the page stays usable.
@@ -34,6 +36,12 @@ window.HeadscalePackage.register("console", function (ui, page) {
     page.replaceUrl("/web/console.html");
     try { await post("complete", body); }
     catch (_) { $("connecting-text").textContent = "The console is not connected.";$("connecting-retry").hidden = false;return; }
+    page.replaceUrl("/web/console.html?restarting=1");
+    waitForConsole();
+  }
+
+  async function waitForConsole() {
+    show("connecting");
     $("connecting-text").textContent = "Connected. This app is restarting as the console…";
     for (var attempt = 0; attempt < 40; attempt++) {
       await new Promise(function (resolve) { setTimeout(resolve, 1500); });
@@ -48,7 +56,7 @@ window.HeadscalePackage.register("console", function (ui, page) {
     post("start", {coordinationOrigin: $("main-address").value}, $("start")).then(function (data) { leave(data.url); }, ignore);
   });
   $("approve").addEventListener("click", function () {
-    post("authorize", {console: query.get("console"), state: query.get("state")}, $("approve")).then(function (data) { leave(data.url); }, ignore);
+    post("authorize", asked, $("approve")).then(function (data) { leave(data.url); }, ignore);
   });
   $("finish").addEventListener("click", function () { post("finish", {}, $("finish")).then(render, ignore); });
   page.root.querySelectorAll(".undo").forEach(function (button) {
@@ -61,11 +69,14 @@ window.HeadscalePackage.register("console", function (ui, page) {
     });
   });
 
+  $("connecting-retry").addEventListener("click", function () { window.location.reload(); });
+
+  if (query.get("restarting")) { waitForConsole();return; }
   return ui.api(api).then(async function (status) {
     if (query.get("code") && !status.viaConsole) { connect();return; }
-    if (query.get("console") && status.state !== "separated") {
+    if (asked && status.state !== "separated") {
       var origin;
-      try { origin = new URL(query.get("console")); } catch (_) { origin = null; }
+      try { origin = new URL(asked.console); } catch (_) { origin = null; }
       if (origin && origin.origin !== window.location.origin) { $("approve-origin").textContent = origin.origin;show("approve");return; }
     }
     render(status);

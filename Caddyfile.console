@@ -14,6 +14,9 @@ handle /web/api/* {
 	reverse_proxy 127.0.0.1:8090
 }
 
+@pages not path /web/api/* /web/config.js
+header @pages Cache-Control no-cache
+
 # The approval page must never be framed by another site.
 header /web/console.html Content-Security-Policy "frame-ancestors 'none'"
 

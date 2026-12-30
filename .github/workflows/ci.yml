@@ -130,6 +130,7 @@ jobs:
         run: |
           docker build --tag "$ADMIN_IMAGE" admin
           NODE_PATH="$PWD/tests/browser/node_modules" python3 tests/smoke_admin_split.py
+          NODE_PATH="$PWD/tests/browser/node_modules" python3 tests/smoke_console_pairing.py
 
       - name: Save UI screenshots
         if: always()

@@ -8,7 +8,7 @@ const shots = process.env.HEADSCALE_QA_DIR;
 const steps = {
   async pair(page, shot) {
     await page.goto(second + '/web/settings.html');
-    await page.getByRole('link', {name: 'Set up a separate console'}).click();
+    await page.getByRole('link', {name: 'Manage the separate console'}).click();
     await page.getByLabel('Address of your main Headscale').fill(second);
     await page.getByRole('button', {name: 'Use this app as its console'}).click();
     await page.getByText('not this one').waitFor();

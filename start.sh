@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 
+# This script stays the main process, so it handles stop signals from the start.
+child=""
+stopping=""
+trap 'stopping=1; [ -z "${child}" ] || kill -TERM "${child}" 2>/dev/null || true' TERM INT
+
 APP_ORIGIN="${CLOUDRON_APP_ORIGIN:-http://localhost:8080}"
 CONFIG_PATH="${HEADSCALE_CONFIG:-/app/data/config.yaml}"
 DB_PATH="/app/data/db.sqlite"
@@ -262,12 +267,16 @@ if [ -f /app/data/admin-relay-secret ]; then
 fi
 # Anything at this path means the console moved to another app. Caddy looks for
 # a regular file, so replace a broken entry instead of reopening the console.
-if { [ -e "${SPLIT_FILE}" ] || [ -L "${SPLIT_FILE}" ]; } && [ ! -f "${SPLIT_FILE}" ]; then
-  mv "${SPLIT_FILE}" "${SPLIT_FILE}.invalid-$(date -u +%Y%m%d%H%M%S)"
-  echo '{}' > "${SPLIT_FILE}"
-  chown "${RUN_USER}" "${SPLIT_FILE}" || true
-  echo "Separate console configuration is invalid; administration remains closed" >&2
-fi
+keep_console_closed() {
+  if { [ -e "${SPLIT_FILE}" ] || [ -L "${SPLIT_FILE}" ]; } && [ ! -f "${SPLIT_FILE}" ]; then
+    mv "${SPLIT_FILE}" "${SPLIT_FILE}.invalid-$(date -u +%Y%m%d%H%M%S)"
+    echo '{}' > "${SPLIT_FILE}"
+    chown "${RUN_USER}" "${SPLIT_FILE}" || true
+    echo "Separate console configuration is invalid; administration remains closed" >&2
+  fi
+}
+keep_console_closed
+[ ! -f "${SPLIT_FILE}" ] || chmod a+r "${SPLIT_FILE}"
 
 # Cloudron signs users in at its reverse proxy, so only that peer may open the
 # console. Direct Docker installs have no such address and, as documented, need
@@ -287,13 +296,15 @@ export XDG_CONFIG_HOME="${CADDY_CONFIG_DIR}"
 
 # This app is either a Headscale server or, once paired, the console of another
 # one. The console page creates or removes CONSOLE_FILE; switch when it changes.
+# A main app never becomes a console, or its devices would lose it.
 wanted_role() {
-  if [ -f "${CONSOLE_FILE}" ]; then echo console; else echo headscale; fi
+  if [ -f "${CONSOLE_FILE}" ] && [ -f /app/data/admin-relay-secret ] && [ ! -e "${SPLIT_FILE}" ] &&
+      [ ! -e /app/data/admin-pending.json ] && grep -q '"coordinationAppId"' "${CONSOLE_FILE}"; then
+    echo console
+  else
+    echo headscale
+  fi
 }
-
-child=""
-stopping=""
-trap 'stopping=1; [ -z "${child}" ] || kill -TERM "${child}" 2>/dev/null || true' TERM INT
 
 while :; do
   role="$(wanted_role)"
@@ -303,9 +314,12 @@ while :; do
     /usr/bin/supervisord -c /app/code/supervisord.conf &
   fi
   child=$!
+  # A stop signal may have arrived before the child was known.
+  [ -z "${stopping}" ] || kill -TERM "${child}" 2>/dev/null || true
   while [ -z "${stopping}" ] && kill -0 "${child}" 2>/dev/null && [ "$(wanted_role)" = "${role}" ]; do
     sleep 1 &
     wait $! || true
+    keep_console_closed
   done
 
   switching=""

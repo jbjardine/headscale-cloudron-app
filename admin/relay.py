@@ -10,6 +10,7 @@ import re
 import socket
 import stat
 import sys
+import threading
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +21,10 @@ COORD_CONFIG = DATA + "/admin-split.json"
 PENDING_CONFIG = DATA + "/admin-pending.json"
 ADMIN_CONFIG = DATA + "/admin-console.json"
 MAX_BODY = 1024 * 1024
+MAX_HEADERS = 64 * 1024
+MAX_CONNECTIONS = 64
+# Time a caller has to present its headers, whatever its pace.
+HEADER_DEADLINE = 10
 PASS_REQUEST_HEADERS = ("Accept", "Content-Type", "Origin", "X-Headscale-UI")
 DROP_RESPONSE_HEADERS = {"connection", "content-length", "transfer-encoding", "keep-alive", "upgrade",
                          "proxy-authenticate", "proxy-authorization", "trailer", "set-cookie"}
@@ -159,6 +164,48 @@ def one_header(headers, name):
     return values[0] if values else None
 
 
+class LimitedHeaders:
+    """Bound what an unauthenticated caller can make this process store."""
+
+    def __init__(self, source):
+        self.source, self.left = source, MAX_HEADERS
+
+    def readline(self, size=-1):
+        line = self.source.readline(self.left + 1 if size < 0 else min(size, self.left + 1))
+        self.left -= len(line)
+        if self.left < 0:
+            raise http.client.HTTPException("request headers are too large")
+        return line
+
+    def __getattr__(self, name):
+        return getattr(self.source, name)
+
+
+class RelayServer(ThreadingHTTPServer):
+    """Neighbors can reach this port, so it must not exhaust the app's memory."""
+    daemon_threads = True
+
+    def __init__(self, *args):
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(*args)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
 class RelayHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     server_version = "HeadscaleConsole"
@@ -166,7 +213,25 @@ class RelayHandler(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.settimeout(30)
+        self.connection.settimeout(HEADER_DEADLINE)
+        self.rfile = LimitedHeaders(self.rfile)
+
+    def handle(self):
+        def expire():
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        self.deadline = threading.Timer(HEADER_DEADLINE, expire)
+        self.deadline.daemon = True
+        self.deadline.start()
+        try:
+            super().handle()
+        except (http.client.HTTPException, OSError):
+            pass
+        finally:
+            self.deadline.cancel()
 
     def log_message(self, fmt, *args):
         # Request targets, cookies and secrets must not be written to logs.
@@ -197,6 +262,10 @@ class RelayHandler(BaseHTTPRequestHandler):
         if self.server.role == "coordination" and self.path == "/pair" and self.command == "POST":
             self.pair()
             return
+        if (self.server.role == "coordination" and self.path == "/release" and self.command == "POST" and
+                self.pairing().state() == "single"):
+            self.reply(200, "ok")
+            return
         if self.server.role == "admin" and self.path == "/" and self.command in ("GET", "HEAD"):
             # Cloudron only identifies users under /web.
             self.reply(302, "", {"Location": "/web/"})
@@ -217,6 +286,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                 if not hmac.compare_digest(supplied.encode("utf-8"), config["secret"].encode("ascii")):
                     self.reply(403, "Relay authentication required", {REFUSED_HEADER: "1"})
                     return
+                self.deadline.cancel()
                 if self.path == "/console-origin" and self.command == "POST":
                     self.pairing().move(self.read_json_body(int(length or "0")).get("adminOrigin"))
                     self.reply(200, "ok")
@@ -241,6 +311,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                 if peer != config["proxy_ip"] or app_id != config["app_id"] or not (remote_user and remote_user.strip()):
                     self.reply(403, "Cloudron authentication required")
                     return
+                self.deadline.cancel()
             if self.server.role == "admin" and self.path == "/web":
                 self.reply(302, "", {"Location": "/web/"})
                 return
@@ -339,7 +410,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                 released = self.notify("/release")
             except (OSError, ValueError, KeyError, http.client.HTTPException):
                 released = False
-            for path in (SECRET_FILE, ADMIN_CONFIG):
+            for path in (ADMIN_CONFIG, SECRET_FILE):
                 if os.path.lexists(path):
                     os.unlink(path)
             self.reply(200, DISCONNECTED_PAGE if released else DISCONNECTED_ALONE_PAGE, HTML_HEADERS)
@@ -378,7 +449,7 @@ def main():
     mode = sys.argv[1]
     if mode not in ("coordination", "admin"):
         raise ValueError("unknown relay mode")
-    server = ThreadingHTTPServer(("0.0.0.0", 8091 if mode == "coordination" else 8080), RelayHandler)
+    server = RelayServer(("0.0.0.0", 8091 if mode == "coordination" else 8080), RelayHandler)
     server.role = mode
     server.config = coordination_config if mode == "coordination" else admin_config
     server.local_target = ("127.0.0.1", 8092)

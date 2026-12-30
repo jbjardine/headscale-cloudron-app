@@ -52,6 +52,8 @@ def typed_origin(value):
     value = value.strip()
     if "://" not in value:
         value = "https://" + value
+    if not re.fullmatch(r"https?://[A-Za-z0-9.\[\]:-]+(?:[/?#].*)?", value):
+        raise PairingError(400, "Enter a valid HTTPS address, such as headscale.example.com")
     try:
         parts = urllib.parse.urlsplit(value)
         return relay.origin(parts.scheme + "://" + parts.netloc)
@@ -74,7 +76,12 @@ class ConsolePairing:
 
     def __init__(self, app_origin, data="/app/data", app_id=None, port=RELAY_PORT):
         self.data = Path(data)
-        self.app_origin = relay.origin(app_origin)
+        # A direct Docker install may use plain HTTP. It keeps its own console
+        # but cannot be paired.
+        try:
+            self.app_origin, self.pairable = relay.origin(app_origin), True
+        except ValueError:
+            self.app_origin, self.pairable = str(app_origin).rstrip("/"), False
         self._app_id = app_id
         self.port = port
         self.split = self.data / "admin-split.json"
@@ -85,6 +92,8 @@ class ConsolePairing:
         self.request = self.data / "console-request.json"
 
     def app_id(self):
+        if not self.pairable:
+            raise PairingError(409, "A separate console needs HTTPS on both apps")
         # Cloudron names each container after its app ID.
         try:
             return canonical_uuid(self._app_id or socket.gethostname())
@@ -130,6 +139,7 @@ class ConsolePairing:
 
     def start(self, payload, has_machines):
         """On the new app: remember which Headscale it should serve."""
+        self.app_id()
         target = typed_origin(payload.get("coordinationOrigin"))
         if target == self.app_origin:
             raise PairingError(400, "Enter the address of your other Headscale app, not this one")
@@ -137,11 +147,10 @@ class ConsolePairing:
             raise PairingError(409, "This app already has a separate console")
         if has_machines:
             raise PairingError(409, "This Headscale already has machines. Use a new installation as the console")
-        self.app_id()
         state = secrets.token_urlsafe(32)
         private_write(self.request, json.dumps({"coordinationOrigin": target, "state": state,
                                                 "expires": time.time() + LIFETIME}))
-        return {"url": console_url(target, console=self.app_origin, state=state)}
+        return {"url": console_url(target, request=state + "." + self.app_origin)}
 
     def authorize(self, payload):
         """On the main app: approve the displayed console and issue a single-use code."""
@@ -233,7 +242,7 @@ class ConsolePairing:
     def undo(self):
         """Serve the console from the main address again and revoke the other app."""
         with self.lock:
-            for path in (self.offer, self.secret, self.pending, self.split):
+            for path in (self.split, self.pending, self.offer, self.secret):
                 path.unlink(missing_ok=True)
 
     def move(self, origin):
