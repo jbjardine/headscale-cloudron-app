@@ -192,6 +192,13 @@ class RelayManagerTests(unittest.TestCase):
         self.assertIsNone(self.save(manager, enabled=True)["stunPort"])
         self.assertEqual(yaml.safe_load(self.map.read_text())["regions"][999]["nodes"][0]["stunport"], -1)
 
+    def test_state_names_the_port_the_region_and_a_listener_cloudron_misses(self):
+        state = self.manager.public()
+        self.assertEqual((state["stunPort"], state["regionId"], state["stunUnreached"]), (3479, 999, None))
+        self.path.write_text(CONFIG.replace("0.0.0.0:3478", "0.0.0.0:3479"))
+        self.assertEqual(self.manager.public()["stunUnreached"], "0.0.0.0:3479")
+        self.assertEqual(self.make({"CLOUDRON": "1", "DERP_PORT": "4500"}).public()["stunPort"], 4500)
+
     def test_only_relay_and_back(self):
         self.save(enabled=True, publicRelays=False)
         self.assertEqual(self.config()["derp"]["urls"], [])

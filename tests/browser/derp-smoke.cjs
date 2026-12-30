@@ -20,11 +20,13 @@ const failures = [];
   let browser;
   try {
     if (evidence) fs.mkdirSync(evidence, {recursive: true});
-    const args = ['run', '-d', '--name', container, '-p', `127.0.0.1:${port}:8080`, '-e', 'CLOUDRON_APP_ORIGIN=' + base, '-e', 'CLOUDRON=1', '-e', 'DERP_PORT=3479',
+    const args = ['run', '-d', '--name', container, '-p', `127.0.0.1:${port}:8080`, '-e', 'CLOUDRON_APP_ORIGIN=' + base, '-e', 'CLOUDRON=1', '-v', container + ':/app/data',
       // The console only answers Cloudron's proxy; from here, requests come from the bridge.
       '-e', 'CLOUDRON_PROXY_IP=' + docker('network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}')];
     if (process.env.CODEX_PROXY_CERT) args.push('-v', process.env.CODEX_PROXY_CERT + ':/run/cloud-proxy-ca.pem:ro', '-e', 'SSL_CERT_FILE=/run/cloud-proxy-ca.pem');
-    docker(...args, target);
+    const start = derpPort => docker(...args, ...(derpPort ? ['-e', 'DERP_PORT=' + derpPort] : []), target);
+    const advertised = () => docker('exec', container, 'cat', '/run/headscale/cloudron-derp.yaml');
+    start('3479');
     browser = await chromium.launch({headless: true});
     const context = await browser.newContext({viewport: {width: 1366, height: 900}});
     const relay = async () => (await context.request.get(base + '/web/api/v1/package/relay', {timeout: 5000})).json();
@@ -63,7 +65,9 @@ const failures = [];
     const before = config(), ipv4 = page.getByLabel('Public IPv4 (optional)');
     const submit = page.getByRole('button', {name: 'Save and restart Headscale'});
     await enabled.check();
-    await page.getByText('Open UDP port 3479').waitFor();
+    await page.locator('#relay-port', {hasText: /^UDP 3479$/}).waitFor();
+    await page.getByText('Also allow UDP 3479 in your hosting provider’s firewall').waitFor();
+    assert.equal(await page.locator('#relay-check').isVisible(), false, 'A stopped relay cannot be tested');
     assert.equal(await page.locator('#relay-access').isVisible(), false);
     for (const [value, reason] of [['not-an-address', 'Enter a valid public IPv4 address'], ['192.168.1.10', 'devices outside its network cannot reach it']]) {
       await ipv4.fill(value);await submit.click();
@@ -96,9 +100,13 @@ const failures = [];
     await announced();
     assert.equal(await probe(), 200);
     assert.match(config(), /^# operator note$/m);
-    const map = docker('exec', container, 'cat', '/run/headscale/cloudron-derp.yaml');
+    const map = advertised();
     assert.match(map, /stunport: 3479/);assert.match(map, /ipv4: 9\.9\.9\.9/);
-    await page.locator('.pkg-derp-advanced > summary').click();
+    await page.locator('#relay-port', {hasText: 'UDP 3479 · not tested'}).waitFor();
+    await page.getByText('Test the relay and its port').click();
+    assert.equal(await page.locator('#relay-command').textContent(), 'tailscale debug derp 999');
+    await page.getByText('“did not return a IPv4 STUN response”').waitFor();
+    await page.locator('.pkg-derp-advanced > summary', {hasText: 'Public relays'}).click();
     await capture('derp-on');
     await page.setViewportSize({width: 390, height: 844});await capture('derp-on-mobile');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Settings overflows on mobile');
@@ -123,6 +131,29 @@ const failures = [];
     dialog = await save();await dialog.waitFor({state: 'detached', timeout: 60000});
     await page.getByText('any Tailscale client on the internet').waitFor({state: 'hidden'});
     assert.match(config(), /verify_clients: true/);
+
+    // Cloudron forwards to 3478 only: another listener gets nothing.
+    edit('s/stun_listen_addr: .*/stun_listen_addr: "0.0.0.0:3479"/');
+    await page.reload();await badge('On');
+    await page.getByText('Headscale is set to listen on 0.0.0.0:3479').waitFor();
+    await capture('derp-listener');
+    edit('s/stun_listen_addr: .*/stun_listen_addr: "0.0.0.0:3478"/');
+    await page.reload();await badge('On');
+    assert.equal(await page.locator('#relay-port-problem').isVisible(), false);
+
+    // Cloudron recreates the app when its port is changed or switched off.
+    docker('rm', '-f', container);start('4500');await ready();
+    await page.reload();await badge('On');
+    await page.locator('#relay-port', {hasText: 'UDP 4500 · not tested'}).waitFor();
+    assert.match(advertised(), /stunport: 4500/);
+    docker('rm', '-f', container);start(null);await ready();
+    await page.reload();await badge('On');
+    await page.locator('#relay-port', {hasText: /^Off in Cloudron$/}).waitFor();
+    await page.locator('#relay-status', {hasText: 'Its STUN port is off in Cloudron.'}).waitFor();
+    await page.getByText('Test the relay and its port').click();
+    assert.equal(await page.getByText('“returned IPv4 STUN response”').isVisible(), false);
+    await capture('derp-port-off');
+    assert.match(advertised(), /stunport: -1/);
 
     await enabled.uncheck();
     dialog = await save();
@@ -171,5 +202,6 @@ const failures = [];
   } finally {
     if (browser) await browser.close();
     try { docker('rm', '-f', container); } catch (_) {}
+    try { docker('volume', 'rm', container); } catch (_) {}
   }
 })().catch(error => { console.error(error);process.exitCode = 1; });

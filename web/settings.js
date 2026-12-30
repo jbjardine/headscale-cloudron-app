@@ -41,6 +41,17 @@ window.HeadscalePackage.register("settings", function (ui, page) {
     node.textContent = text;node.hidden = !text;node.classList.toggle("pkg-error", Boolean(failed));
     if (text) { node.focus({preventScroll: true});node.scrollIntoView({block: "center"}); }
   }
+  // Cloudron owns the public port; the app only learns it when it starts.
+  function showPort(data) {
+    var port = data.stunPort, problem = $("relay-port-problem"), where = "in Cloudron, under this app’s Location → Port bindings";
+    $("relay-port").textContent = port ? "UDP " + port + (data.running ? " · not tested" : "") : "Off in Cloudron";
+    $("relay-port-help").textContent = port ? "Devices use this port to find a direct path to each other. It is set " + where + ". Also allow UDP " + port + " in your hosting provider’s firewall: Cloudron cannot open it there." :
+      "The relay still works over HTTPS, but devices get no help from it to find a direct path. To turn the port on, enable “DERP STUN Port” " + where + ". Cloudron then restarts the app.";
+    problem.hidden = !data.stunUnreached;
+    problem.textContent = data.stunUnreached ? "This port gets no answer: Cloudron forwards it to port 3478, but Headscale is set to listen on " + data.stunUnreached + ". In config.yaml, set derp.server.stun_listen_addr to \"0.0.0.0:3478\", then restart the app." : "";
+    $("relay-check").hidden = !data.running;$("relay-command").textContent = "tailscale debug derp " + data.regionId;
+    page.root.querySelectorAll(".relay-port-answer").forEach(function (node) { node.hidden = !port; });$("relay-check-off").hidden = Boolean(port);
+  }
   function showRelay(data) {
     var badge = ui.element("span", "pkg-badge"), text;
     if (data.editable === false) {
@@ -50,7 +61,10 @@ window.HeadscalePackage.register("settings", function (ui, page) {
     relay = data;$("relay-form").hidden = false;
     if (data.running === null) { badge.textContent = "Unknown";text = "Headscale did not report the relay state."; }
     else if (data.running !== data.enabled) { badge.textContent = data.running ? "On" : "Off";text = "The saved setting is not active yet. Save again to restart Headscale."; }
-    else if (data.running) { badge.textContent = "On";text = data.publicRelays ? "Devices can use this relay and Tailscale’s public relays." : data.otherMaps ? "Devices can use this relay and your other configured relays." : "This is the only relay your devices can use."; }
+    else if (data.running) {
+      badge.textContent = "On";text = "The relay runs on this server. " + (data.publicRelays ? "Devices can also use Tailscale’s public relays." : data.otherMaps ? "Devices can also use your other configured relays." : "It is the only relay your devices can use.") +
+        (data.stunUnreached ? " Its STUN port gets no answer." : data.stunPort ? "" : " Its STUN port is off in Cloudron.");
+    }
     else { badge.textContent = "Off";text = data.publicRelays ? "Devices use Tailscale’s public relays." : "Devices use your other configured relays."; }
     if (data.running) badge.className += " pkg-badge-active";
     $("relay-status").replaceChildren(badge, document.createTextNode(text));
@@ -58,8 +72,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
     // A running open relay may be deliberate; one that is being turned on starts closed.
     $("relay-access").hidden = data.verifyClients;$("relay-verify").checked = data.verifyClients || !data.enabled;
     addressError("ipv4");addressError("ipv6");
-    $("relay-stun").textContent = data.stunPort ? "Open UDP port " + data.stunPort + " in your server’s firewall. Devices use it to find a direct path (STUN). The app cannot check whether the port is reachable from the internet." :
-      "The STUN port is disabled in Cloudron, so it is not offered to devices. The relay still works over HTTPS. To help devices find a direct path, enable the DERP STUN port in this app’s Cloudron settings.";
+    showPort(data);
     $("relay-other").hidden = !data.otherMaps;$("relay-other").textContent = "Your " + (data.otherMaps === 1 ? "other relay map stays" : data.otherMaps + " other relay maps stay") + " as configured.";
     relayChanged();
   }
@@ -69,6 +82,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   }
   ["relay-enabled", "relay-ipv4", "relay-ipv6", "relay-public", "relay-verify"].forEach(function (id) { $(id).addEventListener("input", relayChanged); });
   ["ipv4", "ipv6"].forEach(function (name) { $("relay-" + name).addEventListener("input", function () { addressError(name); }); });
+  $("relay-copy").addEventListener("click", function () { ui.copy($("relay-command").textContent, $("relay-copy")); });
   var checking = false;
   $("relay-form").addEventListener("submit", async function (event) {
     event.preventDefault();
@@ -99,5 +113,56 @@ window.HeadscalePackage.register("settings", function (ui, page) {
       if (saved) relayResult("Relay settings saved. Headscale restarted." + (saved.layoutKept === false ? " config.yaml was rewritten without its comments; the previous file still has them." : ""));
     });
   });
-  return Promise.all([versions, serverAddress, connection(), loadRelay()]);
+  // IPv6 for the whole network.
+  var ipVersions = null;
+  function ipResult(text) {
+    var node = $("ipv-result");
+    node.textContent = text;node.hidden = !text;
+    if (text) { node.focus({preventScroll: true});node.scrollIntoView({block: "center"}); }
+  }
+  function fillList(root, title, items) {
+    root.hidden = !items.length;root.firstElementChild.textContent = title;
+    root.querySelector("ul").replaceChildren.apply(root.querySelector("ul"), items.map(function (item) { return ui.element("li", "", item); }));
+  }
+  function showIpVersions(data) {
+    var badge = ui.element("span", "pkg-badge"), text;
+    ipVersions = data;$("ipv-form").hidden = data.editable === false;
+    if (data.editable === false) {
+      badge.textContent = "Unavailable";$("ipv-status").replaceChildren(badge, document.createTextNode(data.reason));return;
+    }
+    badge.textContent = data.ipv6 ? "IPv4 and IPv6" : "IPv4 only";
+    if (data.ipv6) text = "Devices can use both addresses.";
+    else if (data.leftover) text = data.leftover + (data.leftover === 1 ? " device still has" : " devices still have") + " an IPv6 address, because the range was removed by hand.";
+    else text = "Devices have one address each." + (data.saved && data.saved.devices ? " Their former IPv6 addresses are saved, for " + data.saved.devices + (data.saved.devices === 1 ? " device." : " devices.") : "");
+    $("ipv-status").replaceChildren(badge, document.createTextNode((data.notice ? data.notice + " " : "") + text));
+    fillList($("ipv-blocking"), data.ipv6 ? "Before you can turn IPv6 off, correct the following. These would stop working:" : "Before you can turn IPv6 on, remove these addresses from your rules:", data.blocking);
+    fillList($("ipv-mentions"), data.mentions.length + (data.mentions.length === 1 ? " setting names" : " settings name") + " an IPv6 address", data.mentions);
+    $("ipv-change").textContent = data.ipv6 ? "Use IPv4 only" : "Turn IPv6 back on";$("ipv-change").disabled = data.blocking.length > 0;
+  }
+  async function loadIpVersions() {
+    try { showIpVersions(await ui.api("/api/v1/package/ip-versions")); }
+    catch (error) { $("ipv-form").hidden = true;$("ipv-status").textContent = "IP versions unavailable";ui.message(error.message, true); }
+  }
+  $("ipv-change").addEventListener("click", function () {
+    var off = ipVersions.ipv6, devices = ipVersions.devices, saved = null, effects = off ? [
+      devices ? (devices === 1 ? "Your device keeps its IPv4 address and loses its IPv6 address." : "Your " + devices + " devices keep their IPv4 addresses and lose their IPv6 addresses.") : "New devices get an IPv4 address only.",
+      "Anything that uses an IPv6 address of your private network stops working: bookmarks, scripts, IPv6 routes.",
+      "config.yaml, the database and the IPv6 address of each device are saved first, so you can turn IPv6 back on with the same addresses."
+    ] : [
+      ipVersions.saved && ipVersions.saved.devices ? "Each device gets its former IPv6 address back." : "Each device gets an IPv6 address.",
+      "Devices added since then get a free address that no rule names.",
+      "config.yaml and the database are saved first."
+    ];
+    if (devices) effects.push("Not tested: exit nodes, Windows, Mac and phones, and devices that are offline during the change. Check those afterwards.");
+    ipResult("");
+    var dialog = ui.formDialog(off ? "Use IPv4 only?" : "Turn IPv6 back on?", "Headscale stops for a few seconds. If the result is not as expected, the previous setting and addresses come back.", [], off ? "Use IPv4 only" : "Turn IPv6 on", async function () {
+      try { saved = await ui.api("/api/v1/package/ip-versions", {method: "PUT", body: {revision: ipVersions.revision, ipv6: !off}});showIpVersions(saved); }
+      catch (error) { loadIpVersions();throw error; }
+    }, false, "Saving the addresses, then restarting Headscale. Keep this page open.");
+    if (!dialog) return;
+    var list = ui.element("ul", "pkg-ipv-effects");effects.forEach(function (item) { list.append(ui.element("li", "", item)); });
+    dialog.querySelector("form > p").after(list);
+    dialog.addEventListener("close", function () { if (saved) ipResult(off ? "IPv6 is off. Every device kept its IPv4 address." : "IPv6 is on. Every address was checked."); });
+  });
+  return Promise.all([versions, serverAddress, connection(), loadRelay(), loadIpVersions()]);
 });

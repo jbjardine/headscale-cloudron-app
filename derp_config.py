@@ -11,6 +11,7 @@ import yaml
 
 
 MANAGED_MAP = "/run/headscale/cloudron-derp.yaml"
+CONTAINER_STUN_PORT = 3478  # containerPort of DERP_PORT in CloudronManifest.json.
 
 
 def _child(mapping, key):
@@ -99,6 +100,19 @@ def public_stun_port(environment):
     if port is None and environment.get("CLOUDRON") == "1":
         return "0"
     return port
+
+
+def unreached_listener(server, public_port):
+    """The STUN listener that Cloudron's port does not lead to, or None.
+
+    Cloudron forwards its public port to CONTAINER_STUN_PORT on the container's
+    own address, whatever config.yaml says.
+    """
+    if public_port is None or not str(public_port).isdigit() or not int(public_port):
+        return None
+    listener = str(server.get("stun_listen_addr") or "0.0.0.0:%d" % CONTAINER_STUN_PORT)
+    host, _, port = listener.rpartition(":")
+    return None if host in ("", "0.0.0.0", "[::]") and port == str(CONTAINER_STUN_PORT) else listener
 
 
 def plan(text, public_port, map_path=MANAGED_MAP):

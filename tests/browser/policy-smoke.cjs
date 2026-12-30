@@ -349,22 +349,102 @@ async function main() {
     await page.unroute('**/web/api/v1/user');await page.unroute('**/web/api/v1/node');
     page.once('dialog', prompt => prompt.accept());
 
+    // Rules saved apart for IPv4 and IPv6 are one line per machine.
+    const replacePolicy = async text => {
+      execFileSync('docker', ['exec', '-i', container, 'sh', '-c', 'cat > "$1"', 'write-policy', policyFile], {input: text});
+      docker('restart', container);
+      const deadline = Date.now() + 60000;
+      while (true) {
+        try {
+          const response = await request.get(api + '/package/policy', {timeout: 1000});
+          if (response.ok()) return await response.json();
+        } catch (_) {}
+        assert(Date.now() < deadline, 'Policy API did not recover after restart');
+        await delay(250);
+      }
+    };
+    const person = username + '@', split = JSON.stringify({
+      hosts: {'nas-v4': nas.v4 + '/32', 'nas-v6': nas.v6 + '/128', 'demo-ha': '192.0.2.10/32'},
+      grants: [
+        {src: [person], dst: [nas.v4], ip: ['tcp:443', 'tcp:80']}, {src: [laptop.v4], dst: [nas.v4], ip: ['tcp:22']},
+        {src: [person], dst: [nas.v6], ip: ['tcp:80', 'tcp:443']}, {src: [laptop.v6], dst: [nas.v6], ip: ['tcp:22']},
+        {src: [nas.v4], dst: [laptop.v4], ip: ['tcp:22']}, {src: [nas.v6], dst: [laptop.v6], ip: ['tcp:22']},
+        {src: [laptop.v4], dst: [person], ip: ['tcp:80']},
+        {src: [person], dst: [laptop.v4], ip: ['tcp:5000']}, {src: [person], dst: [laptop.v6], ip: ['tcp:5001']},
+        {src: [person], dst: ['nas-v4'], ip: ['tcp:9000']}, {src: [person], dst: ['nas-v6'], ip: ['tcp:9000']},
+        {src: [person, laptop.v4], dst: [nas.v4], ip: ['tcp:7000']}, {src: [person], dst: [nas.v6], ip: ['tcp:7000']}],
+      acls: [
+        {action: 'accept', src: [person], dst: [nas.v4 + ':445']}, {action: 'accept', src: [person], dst: [`[${nas.v6}]:445`]},
+        {action: 'accept', src: [laptop.v4], dst: [nas.v4 + ':53']}, {action: 'accept', proto: 'udp', src: [laptop.v6], dst: [`[${nas.v6}]:53`]}]
+    }, null, 1) + '\n';
+    await replacePolicy(split);
+    await page.reload();
+    await rules.getByRole('heading', {name: 'Grants 1 and 3', exact: true}).waitFor();
+    assert.deepEqual(await rules.getByRole('heading', {name: /^(Grant|ACL)/}).allInnerTexts(),
+      ['Grants 1 and 3', 'Grants 2 and 4', 'Grants 5 and 6', 'Grant 7', 'Grant 8', 'Grant 9', 'Grants 10 and 11', 'Grant 12', 'Grant 13', 'ACLs 1 and 2', 'ACL 3', 'ACL 4'],
+      'Only rules that differ by IP version alone may share a line');
+    const card = name => rules.locator('.pkg-policy-item').filter({has: page.getByRole('heading', {name: new RegExp('^' + name + '( Not applied yet)?$')})});
+    for (const name of ['Grants 1 and 3', 'Grants 2 and 4', 'Grants 10 and 11', 'ACLs 1 and 2']) {
+      assert.equal(await card(name).locator('.pkg-policy-partial').count(), 0, name + ' covers both addresses');
+      assert.equal(await card(name).getByRole('button', {name: /^Also cover/}).count(), 0);
+    }
+    await card('Grants 10 and 11').getByText('policy-nas (alias nas-v4, nas-v6)', {exact: false}).waitFor();
+    assert.deepEqual(await card('Grant 7').locator('.pkg-policy-partial').allInnerTexts(), ['IPv4 only']);
+    assert.deepEqual(await card('Grant 9').locator('.pkg-policy-partial').allInnerTexts(), ['IPv6 only']);
+    await page.getByText('Showing the saved policy. No changes pending.', {exact: true}).waitFor();
+    assert.equal(readPolicy(), split, 'Showing rules together must not rewrite them');
+    assert(await page.getByRole('button', {name: 'Preview changes', exact: true}).isDisabled());
+    await capture('policy-one-line', true);
+    // The devices page names both rules on one line too.
+    await page.getByRole('link', {name: 'Devices', exact: true}).click();
+    const entry = page.locator(`.pkg-entry[data-node-id="${nas.id}"]`);
+    await entry.waitFor();assert.equal(await page.locator('.pkg-entry').count(), 2, 'One row per machine');
+    await entry.locator('summary').click();await entry.getByRole('button', {name: 'Delete machine', exact: true}).click();
+    await page.getByRole('dialog').getByText('Grants 2 and 4 (policy-laptop → policy-nas, tcp:22)', {exact: true}).waitFor();
+    await page.getByRole('dialog').getByRole('button', {name: 'Cancel', exact: true}).click();
+    await page.getByRole('link', {name: 'Access policy', exact: true}).click();
+    // The picker offers a machine once, not again through its named addresses.
+    await page.getByRole('button', {name: 'Allow access', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    const offered = await dialog.locator('#policy-field-pick-dst option').allInnerTexts();
+    assert.equal(offered.filter(text => /nas/.test(text)).length, 1, offered.join(', '));assert(offered.includes('demo-ha'));
+    await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
+    // Adding the other address, then changing a pair and its reverse pair.
+    await card('Grant 7').getByRole('button', {name: /^Also cover IPv6: Grant 7/}).click();
+    await card('Grant 7').getByText('Not applied yet', {exact: true}).waitFor();
+    assert.equal(await card('Grant 7').locator('.pkg-policy-partial').count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.policyEntry), 'grants:6');
+    await card('Grants 2 and 4').getByRole('button', {name: /^Edit Grants 2 and 4: policy-laptop → policy-nas/}).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByText(/^Grants 2 and 4 are the same rule, split by IP version/).waitFor();
+    assert.deepEqual(await dialog.locator('.pkg-policy-selected li > span').allInnerTexts(), ['policy-laptop', 'policy-nas', 'SSH port (TCP 22)']);
+    assert(await dialog.getByLabel('Update the reverse rule too (Grants 5 and 6)', {exact: true}).isChecked());
+    await dialog.getByRole('button', {name: 'Remove SSH port (TCP 22)', exact: true}).click();
+    await dialog.getByLabel('Which service or port?', {exact: true}).selectOption('tcp:8123');
+    await capture('policy-one-line-edit');
+    await save();await dialog.waitFor({state: 'hidden'});
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.policyEntry), 'grants:1');
+    await rules.getByRole('button', {name: 'Remove ACLs 1 and 2: ' + person + ' → policy-nas, port 445', exact: true}).click();
+    await page.getByRole('dialog').getByText(/split by IP version, and are removed together/).waitFor();
+    await page.getByRole('dialog').getByRole('button', {name: 'Remove from draft', exact: true}).click();
+    await page.getByRole('dialog').waitFor({state: 'hidden'});
+    await page.getByRole('button', {name: 'Preview changes', exact: true}).click();
+    await page.getByRole('heading', {name: 'Review policy changes', exact: true}).waitFor();
+    await page.getByRole('button', {name: 'Confirm and apply', exact: true}).click();
+    const [joinedReply] = await Promise.all([
+      page.waitForResponse(response => response.url() === api + '/package/policy' && response.request().method() === 'PUT'),
+      page.getByRole('dialog').getByRole('button', {name: 'Apply policy', exact: true}).click()
+    ]);
+    assert(joinedReply.ok(), await joinedReply.text());
+    await page.getByRole('dialog').waitFor({state: 'hidden'});
+    const before = JSON.parse(split), after = (await joinedReply.json()).document;
+    assert.deepEqual(after.grants, [before.grants[0], {src: pair(laptop), dst: pair(nas), ip: ['tcp:8123']}, before.grants[2],
+      {src: pair(nas), dst: pair(laptop), ip: ['tcp:8123']}, {src: pair(laptop), dst: [person], ip: ['tcp:80']}, ...before.grants.slice(7)]);
+    assert.deepEqual(after.acls, before.acls.slice(2));assert.deepEqual(after.hosts, before.hosts);
+
     // Headscale accepts case variants. A broad legacy rule must not disappear
     // from the editor or be mistaken for the implicit default.
-    execFileSync('docker', ['exec', '-i', container, 'sh', '-c', 'cat > "$1"', 'write-policy', policyFile], {
-      input: '{"ACLs":[{"Action":"accept","Src":["*"],"Dst":["*:*"]}]}\n'
-    });
-    docker('restart', container);
-    const restartedBy = Date.now() + 60000;
-    let legacy;
-    while (!legacy) {
-      try {
-        const response = await request.get(api + '/package/policy', {timeout: 1000});
-        if (response.ok()) legacy = await response.json();
-      } catch (_) {}
-      assert(Date.now() < restartedBy, 'Policy API did not recover after restart');
-      if (!legacy) await delay(250);
-    }
+    const legacy = await replacePolicy('{"ACLs":[{"Action":"accept","Src":["*"],"Dst":["*:*"]}]}\n');
     assert.equal(legacy.implicitAllowAll, false);
     assert.deepEqual(legacy.document.acls, [{action: 'accept', src: ['*'], dst: ['*:*']}]);
     await page.reload();
@@ -383,7 +463,7 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
-    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, reverse rules, keyboard choices, draft markers, IPv4 choice and mobile overflow.');
+    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, one line per machine, reverse rules, keyboard choices, draft markers, IPv4 choice and mobile overflow.');
   } finally {
     if (browser) await browser.close();
     try { docker('rm', '-f', '-v', container); } catch (_) {}

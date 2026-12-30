@@ -28,9 +28,14 @@ window.HeadscalePackage.register("gateway", function (ui, page) {
     if (!nodes.length) { message("Register a Headscale machine before adding a service.", true);return; }
     var row = ui.element("div", "pkg-rule"), grid = ui.element("div", "pkg-inline-fields");
     var machineLabel = ui.element("label", "", "Headscale machine"), machine = ui.element("select");machine.className = "rule-node";
-    nodes.forEach(function (node) { (node.ipAddresses || []).forEach(function (ip) {
-      var option = new Option((node.givenName || node.name || "Machine " + node.id) + " · " + ip, node.id + "|" + ip);machine.appendChild(option);
-    }); });
+    // One entry per machine, IPv4 when it has one. A service saved on IPv6 can keep it or move.
+    nodes.forEach(function (node) {
+      var addresses = node.ipAddresses || [], saved = rule && String(rule.nodeId) === String(node.id) && addresses.includes(rule.targetIp) ? rule.targetIp : null;
+      var usual = addresses.find(function (address) { return !address.includes(":"); }) || addresses[0];
+      [usual, saved === usual ? null : saved].filter(Boolean).forEach(function (ip) {
+        machine.appendChild(new Option((node.givenName || node.name || "Machine " + node.id) + " · " + ip, node.id + "|" + ip));
+      });
+    });
     if (!machine.options.length) { message("No machine has a Headscale VPN address.", true);return; }
     if (rule) {
       var wanted = rule.nodeId + "|" + rule.targetIp;

@@ -17,6 +17,8 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   function policyControls() {
     var ready = state.draft !== null && !state.busy && !state.conflict;
     [["add-group", "groups", "object"], ["add-grant", "grants", "array"], ["add-acl", "acls", "array"], ["add-ssh", "ssh", "array"], ["add-ipv4-off", "nodeAttrs", "array"]].forEach(function (entry) { $(entry[0]).disabled = !ready || !sectionOK(entry[1], entry[2]); });
+    // Without IPv6 on the network, a machine that loses IPv4 has no address left.
+    if (state.ipv6Off) $("add-ipv4-off").disabled = true;
     page.root.querySelectorAll("[data-policy-edit]").forEach(function (control) { control.disabled = !ready; });
     $("preview-policy").disabled = !ready || !hasDraft();$("restore-policy").disabled = !ready || !state.rollback;
     $("refresh-policy").disabled = state.busy;
@@ -120,23 +122,39 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     var colon = value.lastIndexOf(":");
     return colon < 1 ? {host: value, ports: ""} : {host: value.slice(0, colon), ports: value.slice(colon + 1)};
   }
+  // The single address a selector stands for, directly or through a named address.
+  function exactAddress(value) {
+    var hosts = (state.draft || {}).hosts;
+    return hostAddress(value) || (hosts && typeof hosts === "object" && own(hosts, value) && typeof hosts[value] === "string" ? hostAddress(hosts[value]) : "");
+  }
+  var directory = {nodes: null, map: null};
+  function nodeAt(address) {
+    if (directory.nodes !== state.nodes) {
+      directory = {nodes: state.nodes, map: new Map()};
+      state.nodes.forEach(function (node) { nodeAddresses(node).forEach(function (item) { if (!directory.map.has(item)) directory.map.set(item, node); }); });
+    }
+    return address && directory.map.get(address) || null;
+  }
   // Group the addresses of one machine; every other selector stays on its own.
   function selectorItems(values, withPorts) {
     var items = [];
     values.forEach(function (value, index) {
       var parts = withPorts && typeof value === "string" ? splitPort(value) : {host: value, ports: ""};
-      var address = typeof value === "string" ? hostAddress(parts.host) : "", ports = parts.ports;
-      var node = address && state.nodes.find(function (candidate) { return nodeAddresses(candidate).includes(address); });
+      var address = typeof value === "string" ? hostAddress(parts.host) : "", ports = parts.ports, alias = "";
+      var node = nodeAt(address);
+      if (!address && typeof value === "string" && (node = nodeAt(exactAddress(parts.host)))) { alias = parts.host;address = exactAddress(alias); }
       if (!node) { items.push({indexes: [index], value: value, address: address, ports: ports, unknown: Boolean(address && state.nodesLoaded && vpnAddress(address))});return; }
       var item = items.find(function (other) { return other.node === node && other.ports === ports; });
-      if (item) { item.indexes.push(index);item.addresses.push(address); }
-      else items.push({indexes: [index], node: node, ports: ports, addresses: [address]});
+      if (!item) items.push(item = {indexes: [], node: node, ports: ports, addresses: [], aliases: []});
+      item.indexes.push(index);item.addresses.push(address);if (alias) item.aliases.push(alias);
     });
     items.forEach(function (item) {
       if (item.unknown) item.label = "Unknown machine " + item.address;
       if (!item.node) return;
       var families = Array.from(new Set(item.addresses.map(family))), all = Array.from(new Set(nodeAddresses(item.node).map(family)));
-      item.label = nodeName(item.node) + (families.length < all.length ? " (" + families[0] + " only)" : "");
+      item.name = nodeName(item.node) + (item.aliases.length ? " (alias " + item.aliases.join(", ") + ")" : "");
+      item.missing = all.filter(function (name) { return !families.includes(name); });item.only = item.missing.length ? families[0] + " only" : "";
+      item.label = item.name + (item.only ? " (" + item.only + ")" : "");
     });
     return items;
   }
@@ -166,7 +184,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     var options = [{label: "Their own devices", value: "autogroup:self"}];
     if (!ssh) {
       options = options.concat(machineOptions());
-      Object.keys(sectionOK("hosts", "object") ? (state.draft.hosts || {}) : {}).forEach(function (host) { options.push({label: host, value: host, group: "Named addresses"}); });
+      Object.keys(sectionOK("hosts", "object") ? (state.draft.hosts || {}) : {}).forEach(function (host) { if (!nodeAt(exactAddress(host))) options.push({label: host, value: host, group: "Named addresses"}); });
     }
     return options.concat(tagOptions());
   }
@@ -304,14 +322,15 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       if (!state.draft.groups) state.draft.groups = {};state.draft.groups[key] = out.members || clone(original);return changed(entrySelector("groups", key));
     });
   }
-  function ruleEditor(type, index) {
+  function ruleEditor(type, line) {
     if (!sectionOK(type, "array")) { ui.message("The " + type + " section has an unsupported format and cannot be changed safely.", true);return; }
-    var exists = index !== null, original = exists ? state.draft[type][index] : {};
+    var exists = line !== null, original = exists ? line.rule : {};
     if (!original || typeof original !== "object" || Array.isArray(original)) { ui.message("This rule has an unsupported format and cannot be edited safely.", true);return; }
     try {
       var title = type === "acls" ? (exists ? "Edit ACL" : "Add ACL") : type === "ssh" ? (exists ? "Edit SSH access" : "Allow SSH access") : (exists ? "Edit access rule" : "Allow access");
       modal(title, "Save the rule, then review and apply it when you’re ready.", "Save to draft", function (body) {
         var controls = {}, ssh = type === "ssh", acl = type === "acls", advanced = advancedOptions();
+        if (exists && line.indexes.length > 1) body.appendChild(ui.element("p", "pkg-note", ruleName(type, line.indexes) + " are the same rule, split by IP version. Your changes apply to all of them: saving replaces them with one rule for the same addresses."));
         if (!ssh && allowsAll(state.draft)) body.appendChild(ui.element("p", "pkg-notice pkg-policy-warning", LAST_OPEN));
         if (ssh || acl) { controls.action = selectField(advanced, "Sign-in requirement", "action", ssh ? [["Allow access", "accept"], ["Check identity again", "check"]] : [["Allow access", "accept"]], original.action || "accept");controls.actionInitial = controls.action.value; }
         controls.src = choiceList(body, advanced, "src", "Who can connect?", original, sourceOptions(ssh), {rawLabel: "Source selectors", requiredMessage: "Choose who can connect."});
@@ -342,11 +361,11 @@ window.HeadscalePackage.register("policy", function (ui, page) {
         var extra = Object.keys(original).filter(function (key) { return !(key in controls); });if (extra.length) advanced.appendChild(ui.element("p", "pkg-note", "Other fields remain unchanged: " + extra.join(", ") + "."));
         if (!ssh) {
           var label = ui.element("label", "pkg-check"), reverse = controls.reverse = ui.element("input");reverse.type = "checkbox";reverse.id = "policy-field-reverse";
-          var opposites = exists ? oppositeRules(type, index) : [], single = opposites.length === 1 && opposites[0].plain ? opposites[0] : null, help = ui.element("p", "pkg-field-help");
+          var opposites = exists ? oppositeRules(type, line) : [], single = opposites.length === 1 && opposites[0].plain ? opposites[0] : null, help = ui.element("p", "pkg-field-help");
           controls.opposite = single;reverse.checked = Boolean(single && single.inStep);
-          label.append(reverse, document.createTextNode(single ? "Update the reverse rule too (" + ruleName(type, single.index) + ")" : "Also allow the reverse direction"));
-          if (single) help.textContent = ruleName(type, single.index) + " already allows the reverse direction: " + ruleText(type, state.draft[type][single.index]) + ". Tick this to make it match your changes. Otherwise it stays as it is.";
-          else help.textContent = (opposites.length ? opposites.map(function (item) { return ruleName(type, item.index); }).join(" and ") + " already " + (opposites.length === 1 ? "allows" : "allow") + " the reverse direction and will not change. " : "") + "Adds a second rule so that the destinations can also open connections to the sources, on the same services. Replies never need it.";
+          label.append(reverse, document.createTextNode(single ? "Update the reverse rule too (" + ruleName(type, single.indexes) + ")" : "Also allow the reverse direction"));
+          if (single) help.textContent = ruleName(type, single.indexes) + " already " + (single.indexes.length > 1 ? "allow" : "allows") + " the reverse direction: " + ruleText(type, single.rule) + ". Tick this to make " + (single.indexes.length > 1 ? "them match your changes, as one rule. Otherwise they stay as they are." : "it match your changes. Otherwise it stays as it is.");
+          else help.textContent = (opposites.length ? opposites.map(function (item) { return ruleName(type, item.indexes); }).join(" and ") + " already " + (opposites.length === 1 && opposites[0].indexes.length === 1 ? "allows" : "allow") + " the reverse direction and will not change. " : "") + "Adds a second rule so that the destinations can also open connections to the sources, on the same services. Replies never need it.";
           help.id = "policy-field-reverse-help";reverse.setAttribute("aria-describedby", help.id);body.append(label, help);
         }
         body.appendChild(advanced);
@@ -372,16 +391,84 @@ window.HeadscalePackage.register("policy", function (ui, page) {
         }
         if (ssh) { setArray(result, "users", controls.users, true);optionalText("checkPeriod");setArray(result, "acceptEnv", controls.acceptEnv, false); }
         var opposite = controls.reverse && controls.reverse.checked ? reverseRule(type, result) : null;
-        if (!Array.isArray(state.draft[type])) state.draft[type] = [];var position = exists ? index : state.draft[type].length;state.draft[type][position] = result;
-        if (opposite && controls.opposite) state.draft[type][controls.opposite.index] = opposite;
-        else if (opposite && !state.draft[type].some(function (rule) { return equivalent(type, rule, opposite); })) state.draft[type].push(opposite);
-        return changed(entrySelector(type, position));
+        if (!Array.isArray(state.draft[type])) state.draft[type] = [];
+        var changes = exists ? [{indexes: line.indexes, rule: result}] : [], extra = exists ? [] : [result];
+        if (opposite && controls.opposite) changes.push({indexes: controls.opposite.indexes, rule: opposite});
+        else if (opposite && !ruleLines(type).some(function (item) { return equivalent(type, item.rule, opposite); }) && !equivalent(type, result, opposite)) extra.push(opposite);
+        replaceLines(type, changes, extra);
+        return changed(lineSelector(type, result));
       });
     } catch (error) { ui.message(error.message, true); }
   }
   var LAST_OPEN = "Today every machine can reach every other machine. Once you apply this, only the connections in your rules are allowed. Everything else between machines stops.";
   function allowsAll(document) { return document.acls == null && document.grants == null; }
-  function ruleName(type, index) { return (type === "acls" ? "ACL " : type === "grants" ? "Grant " : "SSH rule ") + (index + 1); }
+  function ruleName(type, indexes) {
+    var name = type === "acls" ? "ACL" : type === "grants" ? "Grant" : "SSH rule", numbers = indexes.map(function (index) { return index + 1; });
+    return name + (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + numbers[numbers.length - 1];
+  }
+  // What a rule allows in each IP version. A machine address belongs to one of
+  // them; any other selector counts in both.
+  function reach(type, rule) {
+    function side(values, ports) {
+      var result = {IPv4: new Set(), IPv6: new Set(), machines: new Set(), exact: new Set()};
+      values.forEach(function (value) {
+        var part = ports ? splitPort(value) : {host: value, ports: ""}, address = exactAddress(part.host), node = nodeAt(address);
+        var key = JSON.stringify([node ? "machine " + node.id : address || part.host, part.ports]);
+        (address ? [family(address)] : ["IPv4", "IPv6"]).forEach(function (name) { result[name].add(key); });
+        result.machines.add(key);result.exact.add(JSON.stringify([address || part.host, part.ports]));
+      });
+      return result;
+    }
+    var keys = function (set) { return Array.from(set).sort(); }, src = side(rule.src, false), dst = side(rule.dst, type === "acls");
+    var rest = Object.keys(rule).filter(function (name) { return name !== "src" && name !== "dst"; }).sort().map(function (name) { return [name, name === "ip" && Array.isArray(rule.ip) ? rule.ip.slice().sort() : rule[name]]; });
+    return {src: src, dst: dst, key: JSON.stringify([keys(src.machines), keys(dst.machines), rest]), exact: JSON.stringify([keys(src.exact), keys(dst.exact)]),
+      pairs: ["IPv4", "IPv6"].map(function (name) { return keys(src[name]).reduce(function (all, from) { return all.concat(keys(dst[name]).map(function (to) { return from + to; })); }, []); })};
+  }
+  // Rules that differ only by the IP version of the same machines are one line
+  // here. The saved policy keeps them apart until the line is changed. They are
+  // joined only if one rule with all their addresses allows exactly the same,
+  // and if none of them repeats what another already allows.
+  function ruleLines(type) {
+    var lines = [];
+    list(state.draft[type]).forEach(function (rule, index) {
+      var mine = type !== "ssh" && endpoints(type, rule) ? reach(type, rule) : null, joined = null, pairs = null;
+      var line = mine && lines.find(function (other) {
+        if (other.key !== mine.key || other.exacts.includes(mine.exact)) return false;
+        if (mine.pairs.some(function (found, position) { return found.some(function (pair) { return other.pairs[position].includes(pair); }); })) return false;
+        joined = clone(other.rule);["src", "dst"].forEach(function (side) { rule[side].forEach(function (value) { if (!joined[side].includes(value)) joined[side].push(value); }); });
+        pairs = reach(type, joined).pairs;
+        return pairs.every(function (found, position) { return found.length === other.pairs[position].length + mine.pairs[position].length; });
+      });
+      if (!line) { lines.push({indexes: [index], rule: rule, key: mine && mine.key, exacts: mine ? [mine.exact] : [], pairs: mine && mine.pairs});return; }
+      line.indexes.push(index);line.rule = joined;line.exacts.push(mine.exact);line.pairs = pairs;
+    });
+    return lines;
+  }
+  // Put one rule in place of a line, or remove the line. Returns the rule's selector.
+  function replaceLines(type, changes, extra) {
+    var entries = state.draft[type].map(function (entry) { return {entry: entry}; });
+    changes.forEach(function (change) { change.indexes.forEach(function (index, position) { entries[index] = position || !change.rule ? null : {entry: change.rule}; }); });
+    var next = entries.filter(Boolean).map(function (item) { return item.entry; }).concat(extra || []);
+    state.draft[type].splice.apply(state.draft[type], [0, state.draft[type].length].concat(next));
+  }
+  function lineSelector(type, rule) {
+    var position = state.draft[type].indexOf(rule), line = ruleLines(type).find(function (item) { return item.indexes.includes(position); });
+    return entrySelector(type, line ? line.indexes[0] : position);
+  }
+  function otherAddresses(type, rule) {
+    var result = clone(rule), missing = new Set();
+    ["src", "dst"].forEach(function (side) {
+      var ports = type === "acls" && side === "dst";
+      selectorItems(result[side], ports).forEach(function (item) {
+        if (!item.only) return;
+        nodeAddresses(item.node).forEach(function (address) {
+          if (!item.missing.includes(family(address))) return;
+          missing.add(family(address));result[side].push(ports ? (address.includes(":") ? "[" + address + "]" : address) + ":" + item.ports : address);
+        });
+      });
+    });
+    return {rule: result, families: Array.from(missing).sort()};
+  }
   function ruleText(type, rule) {
     if (!rule || typeof rule !== "object") return readable(rule);
     return selectorText(rule.src, false) + " → " + selectorText(rule.dst, type === "acls") + (type === "grants" && own(rule, "ip") ? " (" + readable(rule.ip) + ")" : "");
@@ -390,26 +477,26 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   // The two ends of a rule in one comparable form, without its ports.
   function endpoints(type, rule) {
     if (!rule || !Array.isArray(rule.src) || !Array.isArray(rule.dst) || rule.src.concat(rule.dst).some(function (value) { return typeof value !== "string"; })) return null;
-    function key(values) { return Array.from(new Set(values.map(function (value) { return hostAddress(value) || value; }))).sort().join("\n"); }
+    function key(values) { return Array.from(new Set(values.map(function (value) { return exactAddress(value) || value; }))).sort().join("\n"); }
     return {src: key(rule.src), dst: key(type === "acls" ? rule.dst.map(function (value) { return splitPort(value).host; }) : rule.dst)};
   }
   function equivalent(type, a, b) {
     function key(rule) {
       var ends = endpoints(type, rule);if (!ends) return JSON.stringify(rule);
       var rest = Object.keys(rule).filter(function (name) { return name !== "src" && name !== "dst"; }).sort().map(function (name) { return [name, name === "ip" ? list(rule.ip).slice().sort() : rule[name]]; });
-      return JSON.stringify([ends, type === "acls" ? Array.from(new Set(rule.dst.map(function (value) { var part = splitPort(value);return (hostAddress(part.host) || part.host) + " " + part.ports; }))).sort() : 0, rest]);
+      return JSON.stringify([ends, type === "acls" ? Array.from(new Set(rule.dst.map(function (value) { var part = splitPort(value);return (exactAddress(part.host) || part.host) + " " + part.ports; }))).sort() : 0, rest]);
     }
     return key(a) === key(b);
   }
   // Rules that already allow the opposite direction, whatever their ports.
-  function oppositeRules(type, index) {
-    var rule = state.draft[type][index], ends = endpoints(type, rule), known = type === "acls" ? ["action", "proto", "src", "dst"] : ["src", "dst", "ip"], mirror = null;
+  function oppositeRules(type, line) {
+    var rule = line.rule, ends = endpoints(type, rule), known = type === "acls" ? ["action", "proto", "src", "dst"] : ["src", "dst", "ip"], mirror = null;
     if (!ends) return [];
     try { mirror = reverseRule(type, rule); } catch (_) { /* This rule has no automatic reverse. */ }
-    return list(state.draft[type]).map(function (other, position) {
-      var candidate = endpoints(type, other);
-      if (position === index || !candidate || candidate.src !== ends.dst || candidate.dst !== ends.src) return null;
-      return {index: position, plain: Object.keys(other).every(function (name) { return known.includes(name); }), inStep: Boolean(mirror && equivalent(type, other, mirror))};
+    return ruleLines(type).map(function (item) {
+      var other = item.rule, candidate = endpoints(type, other);
+      if (item.indexes[0] === line.indexes[0] || !candidate || candidate.src !== ends.dst || candidate.dst !== ends.src) return null;
+      return {indexes: item.indexes, rule: other, plain: Object.keys(other).every(function (name) { return known.includes(name); }), inStep: Boolean(mirror && equivalent(type, other, mirror))};
     }).filter(Boolean);
   }
   function reverseRule(type, rule) {
@@ -485,6 +572,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
         body.appendChild(advanced);return target;
       }, function (target) {
         var out = {};setArray(out, "target", target, true);var targets = out.target || clone(original.target);
+        if (state.ipv6Off) throw new Error("IPv6 is off for the whole network. Without IPv4 these machines would leave the VPN.");
         if (!state.nodesLoaded) throw new Error("The machine list could not be loaded, so their IPv6 addresses cannot be checked. Reload the page and try again.");
         var affected = targetedNodes(targets);
         if (affected.unclear.length) throw new Error("Cannot tell which machines this covers: " + affected.unclear.join(", ") + ". Choose them from the list instead.");
@@ -537,29 +625,48 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       actions.appendChild(named(button("Turn IPv4 back on", function () { removeIPv4Off(index); }), "Turn IPv4 back on for " + who));
       Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);container.appendChild(item);
     });
-    if (!container.children.length) container.appendChild(ui.element("p", "pkg-empty", pending ? "In this draft, IPv4 and IPv6 are on for every machine. Not applied yet." : "IPv4 and IPv6 are both on for every machine."));
+    if (!container.children.length) container.appendChild(ui.element("p", "pkg-empty", state.ipv6Off ? "IPv6 is off for the whole network, so IPv4 cannot be turned off here." : pending ? "In this draft, IPv4 and IPv6 are on for every machine. Not applied yet." : "IPv4 and IPv6 are both on for every machine."));
     draftBar(container, ["nodeAttrs"]);
     $("node-attrs-kept").hidden = !others;$("node-attrs-kept").textContent = others + (others === 1 ? " other node attribute entry is" : " other node attribute entries are") + " kept unchanged.";
   }
   function removeGroup(name) {
     confirmAction("Remove " + name + "?", "Rules that reference this group are not changed. The server will validate the draft before application.", "Remove from draft", function () { delete state.draft.groups[name];return changed("#access-title"); }, true);
   }
-  function removeRule(type, index) {
-    var opposites = type === "ssh" ? [] : oppositeRules(type, index);
-    confirmAction("Remove " + ruleName(type, index) + "?", "The removal only takes effect after you preview and apply the draft." + (opposites.length ? " The reverse direction stays allowed by " + opposites.map(function (item) { return ruleName(type, item.index); }).join(" and ") + "." : ""), "Remove from draft", function () { state.draft[type].splice(index, 1);return changed(type === "ssh" ? "#ssh-title" : "#access-title"); }, true);
+  function removeRule(type, line) {
+    var opposites = type === "ssh" ? [] : oppositeRules(type, line), several = line.indexes.length > 1;
+    confirmAction("Remove " + ruleName(type, line.indexes) + "?", (several ? "They are the same rule, split by IP version, and are removed together. " : "") + "The removal only takes effect after you preview and apply the draft." + (opposites.length ? " The reverse direction stays allowed by " + opposites.map(function (item) { return ruleName(type, item.indexes); }).join(" and ") + "." : ""), "Remove from draft", function () { replaceLines(type, [{indexes: line.indexes, rule: null}]);return changed(type === "ssh" ? "#ssh-title" : "#access-title"); }, true);
   }
-  function ruleCard(type, rule, index, pending) {
-    var item = ui.element("div", "pkg-policy-item"), title = ruleName(type, index), full = title + ": " + ruleText(type, rule);
-    heading(item, title, pending, type, index);
-    if (!rule || typeof rule !== "object" || Array.isArray(rule)) item.appendChild(ui.element("p", "", readable(rule)));
+  // One entry per machine, with a badge when only one of its addresses is covered.
+  function selectorFact(parent, label, values, withPorts) {
+    if (!Array.isArray(values) || !values.length) { fact(parent, label, values);return; }
+    var line = ui.element("p");line.append(ui.element("strong", "", label + ": "));
+    selectorItems(values, withPorts).forEach(function (item, index) {
+      if (index) line.append("; ");
+      line.append(item.name || item.label || (typeof item.value === "string" ? item.value : readable(item.value)));
+      if (item.label && item.ports) line.append(", port " + item.ports);
+      if (item.only) line.append(" ", ui.element("span", "pkg-badge pkg-policy-partial", item.only));
+    });
+    parent.appendChild(line);
+  }
+  function ruleCard(type, line, pending) {
+    var rule = line.rule, item = ui.element("div", "pkg-policy-item"), title = ruleName(type, line.indexes), full = title + ": " + ruleText(type, rule), object = Boolean(rule && typeof rule === "object" && !Array.isArray(rule));
+    heading(item, title, pending, type, line.indexes[0]);
+    if (!object) item.appendChild(ui.element("p", "", readable(rule)));
     else {
-      if (rule.action) fact(item, "Action", rule.action);fact(item, "Sources", selectorText(rule.src, false));fact(item, "Destinations", selectorText(rule.dst, type === "acls"));
+      if (rule.action) fact(item, "Action", rule.action);selectorFact(item, "Sources", rule.src, false);selectorFact(item, "Destinations", rule.dst, type === "acls");
       if (type === "grants") { if (own(rule, "ip")) fact(item, "IP protocols / ports", rule.ip);if (own(rule, "via")) fact(item, "Via", rule.via);if (own(rule, "app")) fact(item, "Application capabilities", rule.app); }
       if (type === "acls") fact(item, "Protocol", rule.proto || "Headscale default");
       if (type === "ssh") { fact(item, "System accounts", rule.users);if (own(rule, "checkPeriod")) fact(item, "Check period", rule.checkPeriod);if (own(rule, "acceptEnv")) fact(item, "Accepted environment", rule.acceptEnv); }
     }
+    if (line.indexes.length > 1) item.appendChild(ui.element("p", "pkg-field-help", "Saved as " + line.indexes.length + " rules, split by IP version. Edit and Remove act on all of them."));
     if (rule && typeof rule === "object") unknownNote(item, selectorItems(list(rule.src), false).concat(selectorItems(list(rule.dst), type === "acls")));
-    var actions = ui.element("div", "pkg-actions");actions.append(named(button("Edit", function () { ruleEditor(type, index); }), "Edit " + full), named(button("Remove", function () { removeRule(type, index); }, true), "Remove " + full));
+    var actions = ui.element("div", "pkg-actions");actions.append(named(button("Edit", function () { ruleEditor(type, line); }), "Edit " + full));
+    var completed = object && type !== "ssh" && endpoints(type, rule) ? otherAddresses(type, rule) : {families: []};
+    if (completed.families.length) {
+      var label = "Also cover " + completed.families.join(" and ");
+      actions.append(named(button(label, function () { replaceLines(type, [{indexes: line.indexes, rule: completed.rule}]);changed(lineSelector(type, completed.rule))(); }), label + ": " + full));
+    }
+    actions.append(named(button("Remove", function () { removeRule(type, line); }, true), "Remove " + full));
     Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);return item;
   }
   function renderPolicy() {
@@ -571,11 +678,11 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       actions.append(named(button("Edit", function () { groupEditor(name); }), "Edit " + name), named(button("Remove", function () { removeGroup(name); }, true), "Remove " + name));Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);groups.appendChild(item);
     });
     if (!groups.children.length) groups.appendChild(ui.element("p", "pkg-empty", sectionOK("groups", "object") ? "No local groups." : "Unsupported groups format; the section is preserved and editing is disabled."));
-    ["grants", "acls"].forEach(function (type) { var added = draftChanges(type).added;list(state.draft[type]).forEach(function (rule, index) { access.appendChild(ruleCard(type, rule, index, added.has(index))); }); });
+    ["grants", "acls"].forEach(function (type) { var added = draftChanges(type).added;ruleLines(type).forEach(function (line) { access.appendChild(ruleCard(type, line, line.indexes.some(function (index) { return added.has(index); }))); }); });
     if (!sectionOK("grants", "array") || !sectionOK("acls", "array")) access.appendChild(ui.element("p", "pkg-note", "An access section has an unsupported format. It is preserved and adding entries to it is disabled."));
     if (!access.children.length) access.appendChild(ui.element("p", "pkg-empty", "No explicit access rules."));
     draftBar(access, ["groups", "grants", "acls"]);var addedSSH = draftChanges("ssh").added;
-    list(state.draft.ssh).forEach(function (rule, index) { ssh.appendChild(ruleCard("ssh", rule, index, addedSSH.has(index))); });
+    ruleLines("ssh").forEach(function (line) { ssh.appendChild(ruleCard("ssh", line, addedSSH.has(line.indexes[0]))); });
     if (!ssh.children.length) ssh.appendChild(ui.element("p", "pkg-empty", sectionOK("ssh", "array") ? "No Tailscale SSH rules." : "Unsupported SSH section; it is preserved and editing is disabled."));
     draftBar(ssh, ["ssh"]);renderIPv4Off();
   }
@@ -705,11 +812,14 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   });
   $("refresh-routes").addEventListener("click", loadRoutes);
   page.guard(hasDraft);
-  var directory = Promise.allSettled([ui.api("/api/v1/user"), ui.api("/api/v1/node")]).then(function (results) {
+  var loaded = Promise.allSettled([ui.api("/api/v1/user"), ui.api("/api/v1/node")]).then(function (results) {
     if (results[0].status === "fulfilled") state.users = list(results[0].value.users);
     if (results[1].status === "fulfilled") { state.nodes = list(results[1].value.nodes);state.nodesLoaded = true; }
     renderPolicy();
     if (results.some(function (result) { return result.status === "rejected"; })) ui.message("Some users or machines could not be loaded. Existing entries are preserved; reload the page to retry the pickers.", true);
   });
-  return Promise.all([directory, loadPolicy(), loadRoutes()]);
+  var versions = ui.api("/api/v1/package/ip-versions").then(function (data) {
+    state.ipv6Off = data.editable !== false && data.ipv6 === false;policyControls();if (state.draft !== null) renderIPv4Off();
+  }).catch(function () { /* The choice then relies on the addresses of the machines. */ });
+  return Promise.all([loaded, loadPolicy(), loadRoutes(), versions]);
 });

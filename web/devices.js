@@ -92,7 +92,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
   }
   // Rules and services that use the addresses of an entry. Nothing here is rewritten.
   async function references(node) {
-    var result = {rules: [], ranges: [], services: [], unchecked: []}, labels = {acls: "ACL", grants: "Grant", ssh: "SSH rule", nodeAttrs: "Node attribute", tests: "Policy test", sshTests: "SSH test"};
+    var result = {rules: [], ranges: [], services: [], unchecked: []}, found = [], labels = {acls: "ACL", grants: "Grant", ssh: "SSH rule", nodeAttrs: "Node attribute", tests: "Policy test", sshTests: "SSH test"};
     var replies = await Promise.allSettled([ui.api("/api/v1/package/policy"), ui.api("/api/v1/package/gateway")]);
     if (replies[0].status === "fulfilled") {
       var policy = replies[0].value.document || {}, hosts = policy.hosts && typeof policy.hosts === "object" ? policy.hosts : {};
@@ -101,8 +101,17 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       Object.keys(policy).forEach(function (section) {
         var value = policy[section], ports = section === "acls" ? function (field) { return field === "dst"; } : section === "tests" ? function (field) { return field === "accept" || field === "deny"; } : false;
         if (section === "hosts") Object.keys(hosts).forEach(function (name) { add(usage(hosts[name], node, [], false), "Host alias " + name); });
-        else if (Array.isArray(value)) value.forEach(function (rule, index) { var text = ruleText(rule, section === "acls");add(usage(rule, node, aliases, ports), (labels[section] || section) + " " + (index + 1) + (text ? " (" + text + ")" : "")); });
+        else if (Array.isArray(value)) value.forEach(function (rule, index) {
+          // Rules kept apart for IPv4 and IPv6 read the same: name them on one line.
+          var text = ruleText(rule, section === "acls"), level = usage(rule, node, aliases, ports), label = labels[section] || section;if (!level) return;
+          var line = text && found.find(function (item) { return item.level === level && item.label === label && item.text === text; });
+          if (line) line.numbers.push(index + 1);else found.push({level: level, label: label, text: text, numbers: [index + 1]});
+        });
         else add(usage(value, node, aliases, false), "Policy section " + section);
+      });
+      found.forEach(function (item) {
+        var numbers = item.numbers, last = numbers[numbers.length - 1];
+        add(item.level, item.label + (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + last + (item.text ? " (" + item.text + ")" : ""));
       });
     } else result.unchecked.push("access policy");
     if (replies[1].status === "fulfilled") ((replies[1].value.settings || {}).rules || []).forEach(function (rule) {

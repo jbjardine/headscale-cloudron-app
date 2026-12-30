@@ -83,6 +83,15 @@ class DERPConfigTests(unittest.TestCase):
         self.configure("0")
         self.assertEqual(self.node()["stunport"], -1)
 
+    def test_listener_that_cloudron_does_not_reach(self):
+        reach = derp_config.unreached_listener
+        for listener in ("0.0.0.0:3478", ":3478", "[::]:3478", "", None):
+            self.assertIsNone(reach({"stun_listen_addr": listener}, "3479"), listener)
+        for listener in ("0.0.0.0:3479", "127.0.0.1:3478", "[::1]:3478", "nonsense"):
+            self.assertEqual(reach({"stun_listen_addr": listener}, "3479"), listener)
+            self.assertIsNone(reach({"stun_listen_addr": listener}, "0"))  # Off in Cloudron.
+            self.assertIsNone(reach({"stun_listen_addr": listener}, None))  # Not on Cloudron.
+
     def test_invalid_port_is_rejected_without_changing_configuration(self):
         original = self.path.read_bytes()
         for port in ("-1", "65536", "not-a-port"):

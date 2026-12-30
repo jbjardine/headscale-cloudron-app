@@ -338,7 +338,8 @@ class RelayManager(ConfigManager):
                 "publicRelays": PUBLIC_RELAYS in urls, "verifyClients": server.get("verify_clients", True),
                 "otherMaps": len([url for url in urls if url != PUBLIC_RELAYS]) +
                              len([path for path in paths if path != self.map_path]),
-                "stunPort": port or None}
+                "stunPort": port or None, "regionId": server.get("region_id") or SERVER_DEFAULTS["region_id"],
+                "stunUnreached": derp_config.unreached_listener(server, self.stun_port)}
 
     def public(self):
         with _locked(self.lock_path):
@@ -370,7 +371,7 @@ class RelayManager(ConfigManager):
             raise SettingsError(409, "The configuration changed; reload before applying")
         return loaded
 
-    def _check_maps(self, derp):
+    def check_maps(self, derp):
         """Headscale loads every relay map when it starts, and exits if one fails."""
         deadline = time.monotonic() + DOWNLOAD_TIMEOUT
         for url in derp.get("urls") or []:
@@ -431,7 +432,7 @@ class RelayManager(ConfigManager):
             raise SettingsError(503, "The relay cannot use this configuration; check server_url and the derp section") from None
         candidate = updated.encode("utf-8")
         if candidate != raw or self._running() != enabled:
-            self._check_maps(yaml.safe_load(updated)["derp"])
+            self.check_maps(yaml.safe_load(updated)["derp"])
             self._check(raw, candidate)
             with _locked(self.lock_path):
                 self._current_config(payload)
