@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0 - 2026-12-30
+
+- Put the console behind the Cloudron VPN: install the app twice and pair both from Settings, without a terminal. Devices stay connected.
+- Allow access between machines: one choice covers IPv4 and IPv6, with an optional reverse rule. Rules and gateway services show one line per device.
+- Turn off VPN IPv4 for everyone, a user, a group, a tag or one machine, or give up IPv6 for the whole network. IPv6 addresses are saved first and can be restored.
+- Move a machine to another user with a guided sign-in.
+- Turn the embedded DERP relay on or off from Settings, with checks and rollback. The page shows the STUN port assigned by Cloudron and a command to test it. Stop advertising STUN when that port is off.
+- Rewrite the store listing and the first steps shown after installation, with new images of the console and two setup reminders.
+- Give the package its own version number. The Headscale version stays 0.29.9.
+
 ## 0.29.9-2 - 2026-12-30
 
 - Important security update: strengthen access control for the web console. Update now.

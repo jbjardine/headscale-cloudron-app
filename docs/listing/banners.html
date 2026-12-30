@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Store listing banners</title>
+<!-- Each .banner is 1800x600. Create the captures with
+     scripts/capture_listing.cjs --docs, then render with scripts/render_banners.cjs.
+     .crop shows part of a real console capture (2x pixels), never a redrawn one:
+     --x and --y are the top left corner of the crop in capture pixels,
+     --iw is the capture width and --k the scale. -->
+<style>
+@font-face { font-family: "Instrument Sans"; font-weight: 400; src: url("../../web/fonts/instrument-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 700; src: url("../../web/fonts/instrument-sans-700.woff2") format("woff2"); }
+:root {
+  --deep: #173c30;
+  --accent: #08674f;
+  --mint: #d8eddf;
+  --paper: #f6f8f5;
+  --ink: #1b2c25;
+}
+* { box-sizing: border-box; margin: 0; }
+body { width: 1800px; font-family: "Instrument Sans", sans-serif; background: #fff; }
+
+.banner { position: relative; width: 1800px; height: 600px; overflow: hidden; background: var(--ground); color: var(--text); --line: var(--text); }
+.on-deep { --ground: var(--deep); --text: var(--mint); }
+.on-accent { --ground: var(--accent); --text: var(--mint); }
+.on-mint { --ground: var(--mint); --text: var(--deep); }
+.on-paper { --ground: var(--paper); --text: var(--ink); }
+
+.copy { position: absolute; left: 80px; top: 62px; z-index: 2; }
+h2 { font-size: 92px; line-height: .98; letter-spacing: -.052em; font-weight: 700; white-space: nowrap; }
+.on-deep h2, .on-accent h2 { color: #fff; }
+.copy p { margin-top: 26px; font-size: 36px; line-height: 1.25; letter-spacing: -.015em; white-space: nowrap; }
+
+.mesh { position: absolute; inset: 0; z-index: 1; width: 1800px; height: 600px; fill: none; stroke: var(--line); stroke-width: 26; }
+.mesh circle { fill: var(--ground); stroke-width: 24; }
+.mesh text { fill: var(--text); stroke: none; font-size: 34px; font-weight: 700; letter-spacing: -.02em; }
+.mesh .faint { opacity: .34; }
+
+.crop { position: absolute; z-index: 2; overflow: hidden; background: var(--paper); }
+.crop img { position: absolute; display: block; width: calc(var(--iw) * var(--k) * 1px); left: calc(var(--x) * var(--k) * -1px); top: calc(var(--y) * var(--k) * -1px); }
+</style>
+</head>
+<body>
+
+<section class="banner on-deep" id="01-overview">
+  <div class="copy">
+    <h2>Run your own<br>control server</h2>
+    <p>Headscale on Cloudron,<br>for your Tailscale devices</p>
+  </div>
+  <svg class="mesh" aria-hidden="true">
+    <path d="M750 200H960M750 200L855 440M960 200L855 440"/>
+    <circle cx="750" cy="200" r="28"/><circle cx="960" cy="200" r="28"/><circle cx="855" cy="440" r="28"/>
+    <text x="750" y="134" text-anchor="middle">pixel-phone</text>
+    <text x="960" y="134" text-anchor="middle">nas</text>
+    <text x="855" y="526" text-anchor="middle">macbook</text>
+  </svg>
+  <div class="crop" style="left:1036px;top:88px;width:764px;height:512px;border-top-left-radius:20px;--iw:780;--k:.98;--x:0;--y:1125"><img src="captures/mobile-devices.png" alt=""></div>
+</section>
+
+<section class="banner on-mint" id="02-connect">
+  <div class="copy">
+    <h2>Connect a phone<br>or computer</h2>
+    <p>Pick the device, then follow three steps</p>
+  </div>
+  <svg class="mesh" aria-hidden="true">
+    <path class="faint" d="M860 240L965 470L1070 240"/>
+    <path d="M860 240H1070"/>
+    <circle cx="860" cy="240" r="28"/><circle cx="1070" cy="240" r="28"/>
+    <circle cx="965" cy="470" r="28"/>
+    <text x="860" y="174" text-anchor="middle">nas</text>
+    <text x="1070" y="174" text-anchor="middle">macbook</text>
+    <text x="965" y="556" text-anchor="middle">iphone</text>
+  </svg>
+  <div class="crop" style="left:1172px;top:48px;width:580px;height:552px;border-radius:14px 14px 0 0;--iw:780;--k:.81;--x:32;--y:584"><img src="captures/mobile-connect-device.png" alt=""></div>
+</section>
+
+<section class="banner on-accent" id="03-access">
+  <div class="copy">
+    <h2>Decide who can<br>reach what</h2>
+    <p>Groups, network and SSH rules,<br>reviewed before you apply them</p>
+  </div>
+  <svg class="mesh" aria-hidden="true">
+    <g class="faint"><circle cx="450" cy="545" r="28"/></g>
+    <path d="M122 430H450"/>
+    <circle cx="122" cy="430" r="28"/><circle cx="450" cy="430" r="28"/>
+    <text x="80" y="516">operations</text>
+    <text x="510" y="442">server</text>
+    <text x="510" y="557" opacity=".7">living-room-tv</text>
+  </svg>
+  <div class="crop" style="left:859px;top:48px;width:893px;height:552px;border-radius:14px 14px 0 0;--iw:2732;--k:.72;--x:747;--y:235"><img src="captures/ssh-access.png" alt=""></div>
+</section>
+
+<section class="banner on-mint" id="04-devices">
+  <div class="copy">
+    <h2>Every device,<br>grouped by user</h2>
+    <p>In light, dark or your system’s theme</p>
+  </div>
+  <svg class="mesh" aria-hidden="true">
+    <path d="M122 410H302M122 410L212 540M302 410L212 540"/>
+    <circle cx="122" cy="410" r="28"/><circle cx="302" cy="410" r="28"/><circle cx="212" cy="540" r="28"/>
+  </svg>
+  <div class="crop" style="left:800px;top:0;width:500px;height:600px;--iw:2732;--k:.86;--x:536;--y:1200"><img src="captures/devices-all.png" alt=""></div>
+  <div class="crop" style="left:1300px;top:0;width:500px;height:600px;--iw:2732;--k:.86;--x:536;--y:498"><img src="captures/devices-dark.png" alt=""></div>
+</section>
+
+<section class="banner on-deep" id="05-gateway">
+  <div class="copy">
+    <h2>Let Tailscale reach<br>chosen services</h2>
+    <p>Optional TCP gateway, off by default</p>
+  </div>
+  <svg class="mesh" aria-hidden="true">
+    <path d="M122 446L345 545L568 446"/>
+    <circle cx="122" cy="446" r="28"/><circle cx="345" cy="545" r="28"/><circle cx="568" cy="446" r="28"/>
+    <text x="80" y="386">official Tailscale</text>
+    <text x="405" y="572">gateway</text>
+    <text x="568" y="386" text-anchor="middle">nas</text>
+  </svg>
+  <div class="crop" style="left:835px;top:48px;width:965px;height:229px;border-radius:14px 0 0 14px;--iw:2732;--k:.71;--x:550;--y:269"><img src="captures/gateway.png" alt=""></div>
+  <div class="crop" style="left:835px;top:297px;width:965px;height:303px;border-radius:14px 0 0 0;--iw:2732;--k:.71;--x:583;--y:1406"><img src="captures/gateway.png" alt=""></div>
+</section>
+
+</body>
+</html>

@@ -1,10 +1,20 @@
 # Headscale for Cloudron
 
-Run your own Headscale coordination server on Cloudron. The web console guides device setup and lets you manage users, network access, Tailscale SSH and routes. Cloudron sign-in protects the console. With optional OIDC enrollment configured in Headscale, permitted users can join from their browser. Servers and automated setups can use enrollment keys.
+![Run your own control server: Headscale on Cloudron, for your Tailscale devices](docs/listing/01-overview.png)
+
+Headscale connects your computers, phones and servers in a private VPN that you run from your own Cloudron. Devices use the official Tailscale apps, while Headscale replaces Tailscale's hosted coordination service. This package adds a web console to manage it.
 
 [Install](#install) · [Screenshots](#screenshots) · [Cloudron Community Apps](https://ca.cloudron.io/app/io.github.jbjardine.headscale-cloudron-app) · [Releases](https://github.com/jbjardine/headscale-cloudron-app/releases)
 
-![Headscale Devices screen showing test machines grouped by user, with search, filters and a Connect a device button](docs/screenshots/devices.png)
+## What you can do
+
+- **Connect devices.** A guide shows the server address or the command for each phone or computer. Servers and scripts can use single-use, reusable or temporary-machine keys.
+- **Decide who reaches what.** Groups, access rules and Tailscale SSH rules are reviewed before you apply them, and the previous version can be restored.
+- **Approve routes.** Subnet routes and exit nodes stay unused until you accept them.
+- **Administer it from Cloudron.** Cloudron sign-in protects the console, and the database, configuration and keys are part of Cloudron backups.
+- **Add optional parts.** A [TCP gateway](#optional-tailscale-gateway) from an official Tailscale network and an embedded [DERP relay](#embedded-derp-and-stun) are included and off by default.
+
+Headscale is an independent project, not affiliated with Tailscale.
 
 ## Install
 
@@ -18,7 +28,7 @@ Requires Cloudron 9.1 or later. This is a community app, not an official Cloudro
    ```
 
 3. Select **Headscale**, choose the app address and access settings, then install it.
-4. Open **Configure** to sign in to the web UI with Cloudron. To register your first device, see [Add a machine](#add-a-machine).
+4. Open the app and sign in with Cloudron. To register your first device, see [Add a machine](#add-a-machine).
 
 Cloudron reads published versions from this catalog. Updates follow your Cloudron app settings. See the [Cloudron community app guide](https://docs.cloudron.io/apps/#community-apps) for details.
 
@@ -32,13 +42,31 @@ cloudron install --location headscale --versions-url https://raw.githubuserconte
 
 ## Screenshots
 
-The Devices view above shows how to find machines and group them by user. **Connect a device** shows the instructions for the chosen phone or computer.
+**Devices** groups machines by user, with search, filters and sorting.
 
-![Connect a device guide showing a phone setup, its server address and the browser confirmation step](docs/screenshots/connect-device.png)
+![Devices screen with 14 machines grouped by user, search, filters and a Connect a device button](docs/screenshots/devices.png)
 
-![SSH access form with a group, its own devices and regular system accounts selected](docs/screenshots/ssh-access.png)
+**Connect a device** shows the steps for the chosen phone or computer.
 
-These screenshots show the packaged UI with disposable test data.
+![Connect a device guide for an iPhone or iPad, with the server address to copy](docs/screenshots/connect-device.png)
+
+**Access policy** manages groups, network rules, Tailscale SSH and routes.
+
+![Access policy screen with local groups and access rules](docs/screenshots/access-policy.png)
+
+![Allow SSH access form with the operations group, devices tagged server and regular system accounts selected](docs/screenshots/ssh-access.png)
+
+The console also has a dark theme.
+
+![Devices screen in the dark theme](docs/screenshots/devices-dark.png)
+
+These screenshots show the packaged console with fictional data. To refresh them and the store images, install the [browser test dependencies](#build-and-test), then run:
+
+```sh
+export NODE_PATH="$PWD/tests/browser/node_modules"
+node scripts/capture_listing.cjs --docs
+node scripts/render_banners.cjs
+```
 
 ## Administration UI
 

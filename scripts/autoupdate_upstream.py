@@ -27,6 +27,8 @@ HEADSCALE_UI_VERSION_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
 # Versions before 1.0.0 were the Headscale version followed by a package number.
 PACKAGE_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-(\d+))?")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
+INLINED_FIELDS = ("description", "postInstallMessage")
+LISTING_FIELDS = ("description", "tagline", "postInstallMessage", "checklist", "documentationUrl", "tags", "mediaLinks")
 
 
 def require_match(name, value, pattern):
@@ -233,8 +235,31 @@ def next_package_version(current):
     return f"{major}.{minor}.{patch + 1}"
 
 
+def inline_file(field, value):
+    if not value.startswith("file://"):
+        return value
+    name = value.removeprefix("file://")
+    path = ROOT / name
+    if not path.resolve().is_relative_to(ROOT.resolve()):
+        raise SystemExit(f"{field} file is outside the repository: {name}")
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"{field} file is missing or not a regular file: {name}")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise SystemExit(f"{field} file is not valid UTF-8: {name}") from error
+    if not text.strip():
+        raise SystemExit(f"{field} file is empty: {name}")
+    return text
+
+
+def inline_manifest(manifest):
+    # Cloudron servers read the catalog alone, so it cannot reference local files.
+    return {key: inline_file(key, value) if key in INLINED_FIELDS else value for key, value in manifest.items()}
+
+
 def catalog_manifest(manifest, version, upstream_version, changelog):
-    data = {key: value for key, value in manifest.items() if key != "icon"}
+    data = {key: value for key, value in inline_manifest(manifest).items() if key != "icon"}
     data["version"] = version
     data["upstreamVersion"] = upstream_version
     data["changelog"] = changelog

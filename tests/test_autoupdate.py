@@ -62,6 +62,10 @@ class AutoupdateTests(unittest.TestCase):
             state = json.loads(paths["STATE"].read_text())
             _, docker = updater.parse_dockerfile()
             manifest = json.loads(paths["MANIFEST"].read_text())
+            for field in updater.INLINED_FIELDS:
+                if manifest[field].startswith("file://"):
+                    name = manifest[field].removeprefix("file://")
+                    (root / name).write_bytes((ROOT / name).read_bytes())
             versions = json.loads(paths["VERSIONS"].read_text())
             staged = "250.0.0"
             manifest["version"] = staged
