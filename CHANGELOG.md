@@ -2,7 +2,7 @@
 
 ## 0.29.9-2 - 2026-12-30
 
-- Security: accept web console requests only through the Cloudron sign-in proxy. Updating is recommended.
+- Important security update: strengthen access control for the web console. Update now.
 
 ## 0.29.9-1 - 2026-12-28
 
