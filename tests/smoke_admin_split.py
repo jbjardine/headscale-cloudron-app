@@ -76,6 +76,28 @@ def check_device_endpoint(port):
         raise AssertionError("device coordination public key missing")
 
 
+def check_neighbor(host):
+    """Another container must not reach the console without the reverse proxy."""
+    requests = [("GET", path, forged) for forged in ({}, {"X-Forwarded-For": "127.0.0.1", "X-Remote-User": "admin"})
+                for path in ("/web", "/web/", "/web/config.js", "/web/api/v1/user", "/WEB/api/v1/user",
+                             "//web/api/v1/user", "/%77eb/api/v1/user", "/foo/../web/api/v1/user")]
+    requests.append(("POST", "/web/api/v1/user", {"X-Headscale-UI": "1"}))
+    probe = """
+import http.client, json, sys
+host, requests = json.loads(sys.argv[1])
+def status(method, path, headers):
+    conn = http.client.HTTPConnection(host, 8080, timeout=5)
+    conn.request(method, path, body='{"name":"neighbor"}' if method == "POST" else None, headers=headers)
+    return conn.getresponse().status
+for method, path, headers in requests:
+    assert status(method, path, headers) == 403, (method, path, headers)
+for path in ("/health", "/key?v=148"):
+    assert status("GET", path, {}) == 200, path
+"""
+    docker("run", "--rm", "--network", NETWORK, "--entrypoint", "python3", COORD_IMAGE,
+           "-c", probe, json.dumps([host, requests]))
+
+
 def main():
     coord_port, admin_port = free_port(), free_port()
     while admin_port == coord_port: admin_port = free_port()
@@ -88,13 +110,15 @@ def main():
         gateway = json.loads(docker("network", "inspect", NETWORK))[0]["IPAM"]["Config"][0]["Gateway"]
         docker("run", "-d", "--name", COORD, "--platform", "linux/amd64", "--network", NETWORK,
                "--network-alias", ID, "-p", "127.0.0.1:%s:8080" % coord_port,
-               "-e", "CLOUDRON_APP_ORIGIN=" + coord_origin, "-v", COORD_VOLUME + ":/app/data", COORD_IMAGE)
+               "-e", "CLOUDRON_APP_ORIGIN=" + coord_origin, "-e", "CLOUDRON_PROXY_IP=" + gateway,
+               "-v", COORD_VOLUME + ":/app/data", COORD_IMAGE)
         ready(coord_port, COORD)
         assert_eq(request(coord_port, "/web/")[0], 200, "legacy console")
         if request(coord_port, "/api/v1/user")[0] not in (401, 403):
             raise AssertionError("legacy native API did not reach Headscale authentication")
         check_device_endpoint(coord_port)
-        print("Legacy: console present; native API still authenticated", flush=True)
+        check_neighbor(ID)
+        print("Legacy: console present behind the proxy only; native API still authenticated", flush=True)
 
         write(COORD, "admin-relay-secret", SECRET + "\n", private=True)
         write(COORD, "admin-split.json", json.dumps({"adminOrigin": admin_origin}))
