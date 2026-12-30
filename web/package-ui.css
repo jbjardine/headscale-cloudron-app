@@ -48,9 +48,9 @@
 .pkg-main h3, .pkg-dialog h3 { font-size: 16px; margin: 22px 0 10px; }
 .pkg-main p, .pkg-dialog p { margin: 8px 0 20px; }
 .pkg-muted { color: var(--pkg-muted); }
-.pkg-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(240px, .8fr); gap: 24px; align-items: start; }
+.pkg-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(240px, .8fr); gap: 0 24px; align-items: start; }
 .pkg-card { background: var(--pkg-card); border: 1px solid var(--pkg-border); border-radius: 8px; padding: 22px; margin: 22px 0; }
-.pkg-layout .pkg-card { margin-top: 22px; }
+.pkg-layout .pkg-card { margin: 22px 0 0; }
 .pkg-label, .pkg-main label:not(.pkg-check), .pkg-dialog label:not(.pkg-check) { display: block; font-weight: 600; margin: 20px 0 7px; }
 .pkg-shell input:not([type=checkbox], [type=radio]), .pkg-shell select, .pkg-shell textarea, .pkg-dialog input:not([type=checkbox], [type=radio]) { display: block; width: 100%; min-height: 44px; border: 1px solid var(--pkg-control-border); border-radius: 7px; padding: 10px 12px; background: var(--pkg-card); color: var(--pkg-ink); font: inherit; }
 .pkg-shell textarea { resize: vertical; }

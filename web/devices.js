@@ -379,7 +379,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
           if (renaming) { await ui.api("/api/v1/node/" + encodeURIComponent(entry.id) + "/rename/" + encodeURIComponent(name), {method: "POST"});done.push("Name kept."); }
           expanded.add(String(entry.id));await load();dialog.close();announce([label + " now belongs to " + ownerName + "."].concat(done).join(" "), label, used);
         } catch (error) {
-          await load();hold(false);update();fail(new Error((done.length ? done.join(" ") + " Then: " : "") + error.message));timer = setTimeout(refresh, 10000);
+          await load();hold(false);update();fail(new Error((done.length ? done.join(" ") + " Then: " : "") + error.message));if (!submit.hidden) submit.focus({preventScroll: true});timer = setTimeout(refresh, 10000);
         }
       }, "pkg-primary");
       certain.addEventListener("change", function () { sure = certain.checked ? snapshot() : null;update(); });
@@ -436,12 +436,14 @@ window.HeadscalePackage.register("devices", function (ui, page) {
           try { cleaned = (await ui.api("/api/v1/package/policy/remove-device", {method: "POST", body: {nodeId: id}})).changed || offer.hidden; }
           catch (error) { throw new Error("The access rules could not be removed, so the machine was not deleted. " + error.message); }
         }
-        try { await ui.api("/api/v1/node/" + encodeURIComponent(id), {method: "DELETE"}); }
+        // Not tied to this page: leaving it now must not keep a device whose rules are gone.
+        try { await window.HeadscalePackage.api("/api/v1/node/" + encodeURIComponent(id), {method: "DELETE"}); }
         catch (error) {
           if (!cleaned) throw error;
           offer.hidden = true;throw new Error("The access rules were removed, but the machine is still there. " + error.message);
         }
-        await reload(cleaned ? "Machine deleted. Its access rules were removed." : "Machine deleted.");
+        var result = cleaned ? "Machine deleted. Its access rules were removed." : "Machine deleted.";
+        if ($("message").isConnected) await reload(result);else window.HeadscalePackage.message(result);
       }, true);
       if (!dialog) return;
       var refs = ui.element("p", "pkg-note", "Checking which rules and services use this machine…"), submit = dialog.querySelector('button[type="submit"]');refs.setAttribute("role", "status");

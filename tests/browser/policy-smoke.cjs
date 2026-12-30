@@ -478,7 +478,13 @@ async function main() {
     assert(!names(cleaned, laptop));assert.deepEqual(cleaned.hosts, after.hosts);
     assert.deepEqual(cleaned.grants, after.grants.filter(rule => !names(rule.dst, laptop) && !(names(rule.src, laptop) && !rule.src.includes(person)))
       .map(rule => ({...rule, src: rule.src.filter(value => !names(value, laptop))})));
-    await confirmDeletion();await page.getByText('Machine deleted. Its access rules were removed.', {exact: true}).waitFor({timeout: 60000});
+    // Leaving the page between the two steps must not keep the machine.
+    const cleanupPath = '**/web/api/v1/package/policy/remove-device', slowCleanup = async route => { await new Promise(done => setTimeout(done, 1500));await route.continue(); };
+    await page.route(cleanupPath, slowCleanup);await confirmDeletion();
+    await page.evaluate(() => document.querySelector('.pkg-sidebar a[href$="users.html"]').click());
+    await page.waitForURL('**/web/users.html');
+    await page.getByText('Machine deleted. Its access rules were removed.', {exact: true}).waitFor({timeout: 60000});
+    assert(!(await readNodes()).some(node => node.id === laptop.id));await page.unroute(cleanupPath, slowCleanup);
     // The next machine receives the freed address, and no access with it.
     const newcomer = await request.post(api + '/user', {...write, data: {name: 'policy-newcomer'}});assert(newcomer.ok(), await newcomer.text());
     const code = 'hskey-authreq-' + crypto.randomBytes(12).toString('hex');

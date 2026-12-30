@@ -72,6 +72,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       try { done = await onSubmit(values);dialog.close(); }
       catch (failure) { if (!failure.inField) { error.textContent = failure.message;error.hidden = false; } }
       finally { inFlight = false;dialog.removeAttribute("closedby");pending.hidden = true;submit.disabled = false;cancel.disabled = false; }
+      if (!error.hidden) { submit.focus({preventScroll: true});error.scrollIntoView({block: "nearest"}); }
       if (typeof done === "function") done();
     });
     dialog.showModal();var first = form.querySelector("input:not([type=hidden]), select, textarea");(first || cancel).focus();return dialog;
@@ -759,7 +760,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   }
   function restore() {
     if (!state.rollback || state.conflict) return;
-    confirmAction("Restore the previous policy?", "This restores the previous policy file and briefly restarts Headscale. Connections may be interrupted while the server restarts. If the previous policy was more open, restoration may reopen access between devices. Check its rules and recovery access. Any draft in this browser will be discarded.", "Restore previous version", async function () {
+    confirmAction("Restore the previous policy?", "This restores the previous policy file and briefly restarts Headscale. Connections may be interrupted while the server restarts. If the previous policy was more open, restoration may reopen access between devices. Check its rules and recovery access. Rules removed with a deleted device come back too, and another device may since have received its address. Any draft in this browser will be discarded.", "Restore previous version", async function () {
       state.busy = true;policyControls();try { snapshot(await ui.api("/api/v1/package/policy/restore", {method: "POST", body: {revision: state.revision}}));return function () { announce("Previous policy applied. The saved version is shown below."); }; }
       catch (error) { failure(error, "Restore failed");throw error; }finally { state.busy = false;policyControls(); }
     }, true, "Restoring the policy, restarting Headscale and waiting for the health check…");

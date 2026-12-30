@@ -316,6 +316,9 @@ const {chromium} = require('playwright');
       await opened.getByRole('button', {name: 'Copy ' + address, exact: true}).click();
       await opened.getByRole('button', {name: 'Copied ' + address, exact: true}).waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), address);
+      // A second click during "Copied" must not make that text permanent.
+      await opened.getByRole('button', {name: 'Copied ' + address, exact: true}).click();
+      await opened.getByRole('button', {name: 'Copy ' + address, exact: true}).waitFor({timeout: 5000});
     }
     await capture('08-devices-addresses');
     // A failed refresh keeps the last list and says so, until a refresh works.

@@ -131,7 +131,10 @@ window.HeadscalePackage.register("keys", function (ui, page) {
     }
   }
   $("connect-register").addEventListener("toggle", function () { if (this.open) loadDeviceUsers($("connect-user").value); });
-  $("connect-user-retry").addEventListener("click", function () { loadDeviceUsers(); });
+  $("connect-user-retry").addEventListener("click", async function () {
+    await loadDeviceUsers();
+    if (document.activeElement === document.body) (this.hidden ? $("connect-user") : this).focus();
+  });
   $("connect-user").addEventListener("change", showNewDeviceUser);
   $("connect-register-form").addEventListener("submit", async function (event) {
     event.preventDefault();$("connect-add").disabled = true;deviceMessage("");

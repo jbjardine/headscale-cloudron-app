@@ -90,15 +90,19 @@
     return match[0];
   }
 
+  var copyLabels = new WeakMap();
   async function copy(text, button) {
-    var original = button.textContent;
+    // A second click must not take "Copied" for the button's own text.
+    var label = copyLabels.get(button) || {text: button.textContent};
+    copyLabels.set(button, label);
     try {
       await navigator.clipboard.writeText(text);
       button.textContent = "Copied";
     } catch (_) {
       button.textContent = "Select and copy the text";
     }
-    window.setTimeout(function () { button.textContent = original; }, 2000);
+    window.clearTimeout(label.timer);
+    label.timer = window.setTimeout(function () { button.textContent = label.text;copyLabels.delete(button); }, 2000);
   }
 
   function shellQuote(value) {
@@ -252,7 +256,7 @@
         await callback(values);dialog.close();
       } catch (failure) {
         busy(false);
-        if (dialog.open) { error.textContent = failure.message;error.hidden = false;submit.focus(); }
+        if (dialog.open) { error.textContent = failure.message;error.hidden = false;submit.focus({preventScroll: true});error.scrollIntoView({block: "nearest"}); }
         else if (failure.name !== "AbortError") message("“" + title + "” failed: " + failure.message, true);
       }
     });
