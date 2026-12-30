@@ -24,7 +24,8 @@ GATEWAY = ROOT / "gateway"
 IMAGE_NAME = "ghcr.io/jbjardine/headscale-cloudron-app"
 HEADSCALE_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 HEADSCALE_UI_VERSION_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
-PACKAGE_VERSION_RE = re.compile(r"\d+\.\d+\.\d+-\d+")
+# Versions before 1.0.0 were the Headscale version followed by a package number.
+PACKAGE_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-(\d+))?")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
@@ -218,19 +219,18 @@ def replace_docker_value(text, name, value):
     return re.sub(rf"({name}=)\S+", rf"\g<1>{value}", text)
 
 
-def split_package_version(version):
-    match = re.fullmatch(r"(?P<upstream>\d+\.\d+\.\d+)-(?P<package>\d+)", version)
+def version_key(version):
+    match = PACKAGE_VERSION_RE.fullmatch(version)
     if not match:
         raise SystemExit(f"Unsupported package version format: {version}")
-    return match.group("upstream"), int(match.group("package"))
+    return tuple(int(part or 0) for part in match.groups())
 
 
-def next_package_version(current_version, target_upstream, existing_versions):
-    current_upstream, current_package = split_package_version(current_version)
-    package = 1 if target_upstream != current_upstream else current_package + 1
-    while f"{target_upstream}-{package}" in existing_versions:
-        package += 1
-    return f"{target_upstream}-{package}"
+def next_package_version(current):
+    major, minor, patch, legacy = version_key(current)
+    if legacy:
+        raise SystemExit(f"{current} uses the old numbering; stage 1.0.0 or later by pull request")
+    return f"{major}.{minor}.{patch + 1}"
 
 
 def catalog_manifest(manifest, version, upstream_version, changelog):
@@ -376,10 +376,7 @@ def main():
         print("No upstream updates found.")
         return 0
 
-    if pending and target_headscale_version == manifest["upstreamVersion"]:
-        new_version = old_version
-    else:
-        new_version = next_package_version(old_version, target_headscale_version, versions["versions"])
+    new_version = old_version if pending else next_package_version(old_version)
     tag = f"v{new_version}"
 
     DOCKERFILE.write_text(new_docker_text, encoding="utf-8")

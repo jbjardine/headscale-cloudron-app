@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import publish_image  # noqa: E402
-from scripts.autoupdate_upstream import changelog_section, split_package_version  # noqa: E402
+from scripts.autoupdate_upstream import changelog_section, version_key  # noqa: E402
 
 IMAGE = publish_image.IMAGE
 
@@ -30,7 +30,8 @@ def push(*refs):
 
 
 def release_data():
-    version = json.loads(Path("CloudronManifest.json").read_text(encoding="utf-8"))["version"]
+    manifest = json.loads(Path("CloudronManifest.json").read_text(encoding="utf-8"))
+    version = manifest["version"]
     tag = "v" + version
     entry = json.loads(Path("CloudronVersions.json").read_text(encoding="utf-8"))["versions"].get(version, {})
     if (not publish_image.TAG.fullmatch(tag) or entry.get("publishState") != "published"
@@ -39,16 +40,11 @@ def release_data():
     notes = changelog_section(Path("CHANGELOG.md").read_text(encoding="utf-8"), version)
     if not notes:
         raise SystemExit(f"CHANGELOG.md has no entry for {version}")
-    return tag, notes
-
-
-def version_key(version):
-    upstream, package = split_package_version(version)
-    return [int(part) for part in upstream.split(".")] + [package]
+    return tag, f"{tag} (Headscale {manifest['upstreamVersion']})", notes
 
 
 def publish(archive):
-    tag, notes = release_data()
+    tag, title, notes = release_data()
     branch = f"refs/heads/release/catalog-{tag}"
     if os.environ["GITHUB_REF"] != branch:
         raise SystemExit(f"{tag} can only be released from {branch}")
@@ -78,7 +74,7 @@ def publish(archive):
     for command in newest * (("pull", f"{IMAGE}:{tag}"), ("tag", f"{IMAGE}:{tag}", f"{IMAGE}:latest"), ("push", f"{IMAGE}:latest")):
         publish_image.docker(*command)
     if not succeeds("gh", "release", "view", tag):
-        run("gh", "release", "create", tag, "--verify-tag", f"--latest={str(newest).lower()}", "--title", tag, "--notes", notes)
+        run("gh", "release", "create", tag, "--verify-tag", f"--latest={str(newest).lower()}", "--title", title, "--notes", notes)
     push("--delete", branch)
     print(f"Published {tag}")
 

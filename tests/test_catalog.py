@@ -2,8 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-from scripts.autoupdate_upstream import changelog_section
-from scripts.publish_release import version_key
+from scripts.autoupdate_upstream import changelog_section, version_key
 
 
 ROOT = Path(__file__).resolve().parents[1]

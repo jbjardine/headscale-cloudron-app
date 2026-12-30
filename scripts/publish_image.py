@@ -11,7 +11,7 @@ import urllib.request
 IMAGE = 'ghcr.io/jbjardine/headscale-cloudron-app'
 CANDIDATE = 'headscale-cloudron-app:candidate'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
-TAG = re.compile(r'v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+')
+TAG = re.compile(r'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?')
 MEDIA_TYPES = {'application/vnd.oci.image.manifest.v1+json',
                'application/vnd.docker.distribution.manifest.v2+json'}
 

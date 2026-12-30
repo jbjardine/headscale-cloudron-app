@@ -133,7 +133,8 @@ The image smoke test enables DERP only in disposable local data, registers two S
 Two events start a release:
 
 - **A merged pull request that raises the version.** Change `version` in `CloudronManifest.json` and add a matching section to `CHANGELOG.md`. Leave `CloudronVersions.json` alone: the release adds the catalog entry.
-- **The weekly check**, every Monday at **03:17 UTC**. It looks for stable updates of the packaged Headscale series, Headscale UI, Tailscale SDK and Alpine releases, rejects downgrades, verifies SHA256 hashes and Go module checksums, and prepares the next package version. You can also start it by hand from `main`. A new Headscale series, such as 0.30, is only reported: it can change settings or migrate the database, so it needs a pull request.
+  The package has its own version number: raise the last part for a fix, the middle one for a feature and the first one for a breaking change. `upstreamVersion` holds the Headscale version. Releases before 1.0.0 were named after the Headscale version instead.
+- **The weekly check**, every Monday at **03:17 UTC**. It looks for stable updates of the packaged Headscale series, Headscale UI, Tailscale SDK and Alpine releases, rejects downgrades, verifies SHA256 hashes and Go module checksums, and raises the last part of the version. You can also start it by hand from `main`. A new Headscale series, such as 0.30, is only reported: it can change settings or migrate the database, so it needs a pull request.
 
 ```mermaid
 flowchart LR

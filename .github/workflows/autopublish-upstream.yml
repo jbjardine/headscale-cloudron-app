@@ -90,6 +90,6 @@ jobs:
           # Branches left by failed releases. Deleting this version's branch
           # also makes the push below start a new run.
           git ls-remote origin 'refs/heads/release/catalog-*' | cut -f 2 |
-            { grep -E '/catalog-v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$' || true; } |
+            { grep -E '/catalog-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$' || true; } |
             while read -r branch; do git push origin --delete "$branch"; done
           git push origin "HEAD:refs/heads/release/catalog-$RELEASE_TAG"

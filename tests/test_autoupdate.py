@@ -18,9 +18,12 @@ class AutoupdateTests(unittest.TestCase):
         self.assertEqual(updater.gateway_go_version(module, "1.27.4"), "1.27.5")
         self.assertEqual(updater.gateway_go_version(module, "1.27.10"), "1.27.10")
 
-    def test_version_numbers_do_not_collide_and_downgrades_stop(self):
-        self.assertEqual(updater.next_package_version("0.29.4-1", "0.29.4", {"0.29.4-2": {}}), "0.29.4-3")
-        self.assertEqual(updater.next_package_version("0.29.4-1", "0.30.0", {}), "0.30.0-1")
+    def test_version_numbers_increase_and_downgrades_stop(self):
+        self.assertEqual(updater.next_package_version("1.0.9"), "1.0.10")
+        with self.assertRaisesRegex(SystemExit, "old numbering"):
+            updater.next_package_version("0.29.9-2")
+        ordered = ["0.29.9-1", "0.29.9-2", "1.0.0", "1.0.9", "1.0.10", "1.1.0"]
+        self.assertEqual(sorted(reversed(ordered), key=updater.version_key), ordered)
         with self.assertRaisesRegex(SystemExit, "downgrade"):
             updater.refuse_downgrade("Headscale", "0.29.4", "0.29.3")
 
@@ -60,7 +63,7 @@ class AutoupdateTests(unittest.TestCase):
             _, docker = updater.parse_dockerfile()
             manifest = json.loads(paths["MANIFEST"].read_text())
             versions = json.loads(paths["VERSIONS"].read_text())
-            staged = manifest["upstreamVersion"] + "-99"
+            staged = "250.0.0"
             manifest["version"] = staged
             paths["MANIFEST"].write_text(json.dumps(manifest))
             paths["CHANGELOG"].write_text(paths["CHANGELOG"].read_text().replace(
@@ -85,6 +88,20 @@ class AutoupdateTests(unittest.TestCase):
                 self.assertEqual(updater.main(), 0)
                 self.assertIn("changed=false", (root / "outputs").read_text())
                 self.assertEqual(saved, {name: path.read_bytes() for name, path in paths.items()})
+            # An upstream update of a published version raises the patch number.
+            newer = {"version": "99.0.0", "sha256": "b" * 64}
+            (root / "outputs").write_text("")
+            with patch.multiple(updater, ROOT=root, GATEWAY=gateway, **paths), \
+                 patch.object(updater, "headscale_latest", return_value=newer), \
+                 patch.object(updater, "headscale_ui_latest", return_value={"version": docker["headscale_ui_version"], "sha256": docker["headscale_ui_sha256"]}), \
+                 patch.object(updater, "tailscale_latest", return_value={"version": state["tailscale_version"], "go_version": "1.26.6"}), \
+                 patch.object(updater, "latest_alpine_tag", return_value=docker["alpine"]), \
+                 patch.object(updater, "alpine_digest", return_value=state["alpine_digest"]), \
+                 patch("sys.argv", ["autoupdate", "--github-output", str(root / "outputs")]):
+                self.assertEqual(updater.main(), 0)
+            manifest = json.loads(paths["MANIFEST"].read_text())
+            self.assertEqual((manifest["version"], manifest["upstreamVersion"]), ("250.0.1", "99.0.0"))
+            self.assertEqual((root / "outputs").read_text(), "changed=true\ntag=v250.0.1\n")
 
     def test_no_releases_are_accepted_from_a_prerelease_response(self):
         with patch.object(updater, "request_json", return_value={"prerelease": True, "draft": False}):

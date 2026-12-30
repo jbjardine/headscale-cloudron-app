@@ -80,7 +80,7 @@ class ReleasePublicationTests(unittest.TestCase):
 class ReleaseFlowTests(unittest.TestCase):
     """Real Git repositories; only Docker, GHCR and the GitHub API are replaced."""
 
-    TAG = 'v1.2.3-2'
+    TAG = 'v1.2.4'
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -95,7 +95,7 @@ class ReleaseFlowTests(unittest.TestCase):
         self.write('1.2.3-1')
         self.git('push', '-q', 'origin', 'main')
         self.branch = 'refs/heads/release/catalog-' + self.TAG
-        self.write('1.2.3-2')
+        self.write('1.2.4')
         self.git('push', '-q', 'origin', 'HEAD:' + self.branch)
         self.events, self.releases = [], set()
         real_run, real_succeeds, real_push = publish_release.run, publish_release.succeeds, publish_release.push
@@ -105,7 +105,7 @@ class ReleaseFlowTests(unittest.TestCase):
                 return real_run(*command, **options)
             self.events.append('release')
             self.releases.add(command[3])
-            self.notes = command[-1]
+            self.title, self.notes = command[-3], command[-1]
 
         def push(*refs):
             real_push(*refs)
@@ -132,7 +132,7 @@ class ReleaseFlowTests(unittest.TestCase):
                               check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
 
     def write(self, version, *others, message=None):
-        Path('CloudronManifest.json').write_text(json.dumps({'version': version}))
+        Path('CloudronManifest.json').write_text(json.dumps({'version': version, 'upstreamVersion': '0.29.9'}))
         Path('CloudronVersions.json').write_text(json.dumps({'versions': {item: {
             'publishState': 'published', 'manifest': {'dockerImage': f'{IMAGE}:v{item}'}} for item in (version, *others)}}))
         Path('CHANGELOG.md').write_text(f'# Changelog\n\n## {version} - 2026-01-01\n\n- One\n- Two\n')
@@ -149,7 +149,7 @@ class ReleaseFlowTests(unittest.TestCase):
         self.assertEqual(self.remote('refs/heads/main'), self.git('rev-parse', 'HEAD'))
         self.assertEqual(self.remote(f'refs/tags/{self.TAG}^{{}}'), self.git('rev-parse', 'HEAD'))
         self.assertEqual(self.remote(self.branch), '')
-        self.assertEqual(self.notes, '- One\n- Two')
+        self.assertEqual((self.title, self.notes), ('v1.2.4 (Headscale 0.29.9)', '- One\n- Two'))
 
     def test_rerun_after_an_interruption_finishes_the_release(self):
         with patch.object(publish_image, 'docker', side_effect=RuntimeError('registry unavailable')), \
@@ -168,7 +168,7 @@ class ReleaseFlowTests(unittest.TestCase):
     def test_finishing_an_older_release_does_not_move_latest_back(self):
         self.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
         tested = self.git('rev-parse', 'HEAD')
-        self.write('1.2.3-3', '1.2.3-2')
+        self.write('1.3.0', '1.2.4')
         self.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
         self.git('checkout', '-q', tested)
         publish_release.publish('image.tar')
@@ -178,7 +178,7 @@ class ReleaseFlowTests(unittest.TestCase):
         for listed_by_hand in (True, False):
             with self.subTest(listed_by_hand=listed_by_hand):
                 self.git('checkout', '-q', '-B', 'other', 'main^' if listed_by_hand else 'main')
-                self.write('1.2.3-2' if listed_by_hand else '1.2.3-1', message='edited by hand')
+                self.write('1.2.4' if listed_by_hand else '1.2.3-1', message='edited by hand')
                 self.git('push', '-q', '--force', 'origin', 'other:main')
                 self.git('checkout', '-q', 'main')
                 with self.assertRaisesRegex(SystemExit, 'disagree'):
