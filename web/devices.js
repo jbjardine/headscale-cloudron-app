@@ -1,7 +1,8 @@
 window.HeadscalePackage.register("devices", function (ui, page) {
   "use strict";
   var $ = page.id;
-  var nodes = [], users = [], expanded = new Set(), loading = 0;
+  var nodes = [], users = [], savedIpv6 = new Map(), expanded = new Set(), loading = 0, loaded = false, stale = false;
+  var outdated = "The list could not be refreshed and may be out of date.";
   var grouped = ui.stored("headscale-package-group-devices", "true") !== "false", collapsed;
   try { collapsed = new Set(JSON.parse(ui.stored("headscale-package-collapsed-users", "[]"))); } catch (_) { collapsed = new Set(); }
   function userId(node) { return nodeTags(node).length ? "tagged" : String((node.user || {}).id || "none"); }
@@ -57,12 +58,17 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     if (bracket) return {host: bracket[1] + (bracket[2] || ""), ports: bracket[3] || ""};
     return colon > 0 ? {host: text.slice(0, colon), ports: text.slice(colon + 1)} : {host: text, ports: ""};
   }
+  // While IPv6 is off, the server keeps the IPv6 address of each machine.
+  function policyAddresses(node) {
+    var own = node.ipAddresses || [], kept = savedIpv6.get(node.id + " " + node.machineKey);
+    return kept && !own.some(function (ip) { return ip.includes(":"); }) ? own.concat(kept) : own;
+  }
   // 2: exactly this address (or an alias of it). 1: a wider range covers it. 0: neither.
   function matchLevel(text, node, ports, aliases) {
     var host = splitTarget(text.trim(), ports).host, prefix = parsePrefix(host);
     if (aliases.includes(host)) return 2;
     if (!prefix) return 0;
-    return Math.max.apply(null, [0].concat((node.ipAddresses || []).map(function (ip) {
+    return Math.max.apply(null, [0].concat(policyAddresses(node).map(function (ip) {
       var own = parsePrefix(ip), shift = BigInt(prefix.bits - prefix.length);
       return !own || own.bits !== prefix.bits || own.number >> shift !== prefix.number >> shift ? 0 : prefix.length === prefix.bits ? 2 : 1;
     })));
@@ -91,27 +97,30 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     return side(rule.src) + " → " + side(rule.dst, ports) + (rule.ip ? ", " + side(rule.ip) : rule.users ? ", as " + side(rule.users) : "");
   }
   // Rules and services that use the addresses of an entry. Nothing here is rewritten.
+  // "removable" repeats the rules that the server can clean when the machine goes.
   async function references(node) {
-    var result = {rules: [], ranges: [], services: [], unchecked: []}, found = [], labels = {acls: "ACL", grants: "Grant", ssh: "SSH rule", nodeAttrs: "Node attribute", tests: "Policy test", sshTests: "SSH test"};
+    var result = {rules: [], removable: [], ranges: [], services: [], unchecked: []}, ends = {acls: ["src", "dst"], grants: ["src", "dst"], nodeAttrs: ["target"]}, found = [], labels = {acls: "ACL", grants: "Grant", ssh: "SSH rule", nodeAttrs: "Node attribute", tests: "Policy test", sshTests: "SSH test"};
     var replies = await Promise.allSettled([ui.api("/api/v1/package/policy"), ui.api("/api/v1/package/gateway")]);
     if (replies[0].status === "fulfilled") {
+      savedIpv6 = new Map((replies[0].value.savedIpv6 || []).map(function (item) { return [item.id + " " + item.machineKey, item.ipv6]; }));
       var policy = replies[0].value.document || {}, hosts = policy.hosts && typeof policy.hosts === "object" ? policy.hosts : {};
-      var add = function (level, text) { if (level) result[level === 2 ? "rules" : "ranges"].push(text); };
+      var add = function (level, text, removable) { if (level) result[level === 2 ? "rules" : "ranges"].push(text);if (level === 2 && removable) result.removable.push(text); };
       var aliases = Object.keys(hosts).filter(function (name) { return usage(hosts[name], node, [], false) === 2; });
       Object.keys(policy).forEach(function (section) {
         var value = policy[section], ports = section === "acls" ? function (field) { return field === "dst"; } : section === "tests" ? function (field) { return field === "accept" || field === "deny"; } : false;
-        if (section === "hosts") Object.keys(hosts).forEach(function (name) { add(usage(hosts[name], node, [], false), "Host alias " + name); });
+        if (section === "hosts") Object.keys(hosts).forEach(function (name) { add(usage(hosts[name], node, [], false), "Host alias " + name, true); });
         else if (Array.isArray(value)) value.forEach(function (rule, index) {
           // Rules kept apart for IPv4 and IPv6 read the same: name them on one line.
           var text = ruleText(rule, section === "acls"), level = usage(rule, node, aliases, ports), label = labels[section] || section;if (!level) return;
           var line = text && found.find(function (item) { return item.level === level && item.label === label && item.text === text; });
-          if (line) line.numbers.push(index + 1);else found.push({level: level, label: label, text: text, numbers: [index + 1]});
+          if (line) line.numbers.push(index + 1);else found.push({level: level, label: label, text: text, numbers: [index + 1],
+            removable: (ends[section] || []).some(function (field) { return usage(rule[field], node, aliases, section === "acls" && field === "dst") === 2; })});
         });
         else add(usage(value, node, aliases, false), "Policy section " + section);
       });
       found.forEach(function (item) {
         var numbers = item.numbers, last = numbers[numbers.length - 1];
-        add(item.level, item.label + (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + last + (item.text ? " (" + item.text + ")" : ""));
+        add(item.level, item.label + (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + last + (item.text ? " (" + item.text + ")" : ""), item.removable);
       });
     } else result.unchecked.push("access policy");
     if (replies[1].status === "fulfilled") ((replies[1].value.settings || {}).rules || []).forEach(function (rule) {
@@ -130,9 +139,12 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     if (result.unchecked.length) box.appendChild(ui.element("p", "", "Could not check: " + result.unchecked.join(" and ") + ". Look for this machine’s addresses there before deleting it."));
     box.hidden = !box.children.length;return box;
   }
+  // Reports a change that was made, also when the list could not be read again.
+  function report(done) { ui.message(stale ? done + " " + outdated : done, stale); }
+  async function reload(done) { await load();report(done); }
   // The result of a user change, with the rules that no longer reach the machine.
   function announce(text, name, result) {
-    ui.message(text);var box = $("message"), exact = result ? result.rules.concat(result.services) : [];
+    report(text);var box = $("message"), exact = result ? result.rules.concat(result.services) : [];
     if (exact.length) {
       box.append(ui.element("p", "", "These settings still use the old entry or its address. They no longer apply to " + name + " until you update them:"), itemList(exact));
       [[result.rules, "policy", "Open Access policy"], [result.services, "gateway", "Open Tailscale gateway"]].forEach(function (entry) {
@@ -172,8 +184,8 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       var hadKey = Boolean(key), revoked = await dropKey();if (!waiting) return;
       await load();if (!revoked) return;
       var match = nodes.find(function (item) { return ownedBy(item, waiting.user.id) && sameMachine(item, node) && waiting.before.get(String(item.id)) !== item.nodeKey; });
-      if (match) ui.message(name + " had already joined as " + ui.userName(waiting.user) + "." + (String(match.id) === id ? "" : " Choose “Finish user change” on the entry marked “User change to finish”."));
-      else ui.message("User change cancelled. " + (hadKey ? "The key no longer works. " : "") + name + " has not changed.");
+      if (match) report(name + " had already joined as " + ui.userName(waiting.user) + "." + (String(match.id) === id ? "" : " Choose “Finish user change” on the entry marked “User change to finish”."));
+      else report("User change cancelled. " + (hadKey ? "The key no longer works. " : "") + name + " has not changed.");
     }
     dialog.addEventListener("close", function () {
       closed = true;clearTimeout(timer);window.removeEventListener("pagehide", leave);dialog.remove();
@@ -249,9 +261,9 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         registration.append(label, field, ui.element("p", "pkg-field-help", "Tailscale opens a page that shows this key. Paste the key, or the whole command from that page."), register);
         registration.addEventListener("submit", async function (event) {
           event.preventDefault();register.disabled = true;fail();
-          var found = /hskey-authreq-[A-Za-z0-9_-]+/.exec(field.value);
           try {
-            await ui.api("/api/v1/node/register?user=" + encodeURIComponent(user.name) + "&key=" + encodeURIComponent(found ? found[0] : field.value.trim()), {method: "POST"});
+            var code = ui.registrationCode(field.value);
+            await ui.api("/api/v1/node/register?user=" + encodeURIComponent(user.name) + "&key=" + encodeURIComponent(code), {method: "POST"});
             field.value = "";clearTimeout(timer);check();
           } catch (error) { fail(error); }
           register.disabled = false;
@@ -335,6 +347,12 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         later.textContent = inUse ? "Close" : "Finish later";
       }
       var busy = false;
+      // Closing the dialog during the last step would hide its result.
+      function hold(value) {
+        busy = value;submit.disabled = value;later.disabled = value;again.disabled = value;
+        if (value) dialog.setAttribute("closedby", "none"); else dialog.removeAttribute("closedby");
+      }
+      dialog.addEventListener("cancel", function (event) { if (busy) event.preventDefault(); });
       async function refresh() {
         if (closed || busy) return;
         try { await look();fail(); } catch (error) { state = "checking";fail(error); }
@@ -342,7 +360,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         update();timer = setTimeout(refresh, 3000);
       }
       var submit = button("Apply", async function () {
-        var deleting = remove.checked, renaming = Boolean(rename && rename.checked && !rename.disabled), done = [];busy = true;clearTimeout(timer);submit.disabled = true;fail();
+        var deleting = remove.checked, renaming = Boolean(rename && rename.checked && !rename.disabled), done = [];hold(true);clearTimeout(timer);fail();
         var used = await references(node);
         try {
           await look();
@@ -361,7 +379,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
           if (renaming) { await ui.api("/api/v1/node/" + encodeURIComponent(entry.id) + "/rename/" + encodeURIComponent(name), {method: "POST"});done.push("Name kept."); }
           expanded.add(String(entry.id));await load();dialog.close();announce([label + " now belongs to " + ownerName + "."].concat(done).join(" "), label, used);
         } catch (error) {
-          await load();busy = false;submit.disabled = false;update();fail(new Error((done.length ? done.join(" ") + " Then: " : "") + error.message));timer = setTimeout(refresh, 10000);
+          await load();hold(false);update();fail(new Error((done.length ? done.join(" ") + " Then: " : "") + error.message));timer = setTimeout(refresh, 10000);
         }
       }, "pkg-primary");
       certain.addEventListener("change", function () { sure = certain.checked ? snapshot() : null;update(); });
@@ -378,19 +396,25 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     var newer = replacement(node);if (newer) title.appendChild(ui.element("span", "pkg-badge pkg-transfer-badge", "User change to finish"));
     summary.appendChild(ui.element("span", "pkg-entry-meta", (node.online ? "Online" : "Offline") + " · " + (node.ipAddresses || []).join(" · ")));card.appendChild(summary);
     var content = ui.element("div", "pkg-entry-body"), facts = ui.element("dl", "pkg-facts");
-    fact(facts, "User", userName(node));fact(facts, "Hostname", node.name || name);fact(facts, "Addresses", (node.ipAddresses || []).join(", ") || "Not assigned");
+    fact(facts, "User", userName(node));fact(facts, "Hostname", node.name || name);fact(facts, "Addresses", (node.ipAddresses || []).length ? "" : "Not assigned");
+    (node.ipAddresses || []).forEach(function (ip, index) {
+      // The name follows the button's text, so that "Copied" is announced with the address.
+      var line = ui.element("div", "pkg-address"), text = ui.element("span", "", ip), copy = ui.element("button", "pkg-button pkg-small-button", "Copy");
+      text.id = "address-" + id + "-" + index;copy.id = "copy-" + text.id;copy.type = "button";copy.setAttribute("aria-labelledby", copy.id + " " + text.id);
+      copy.addEventListener("click", function () { ui.copy(ip, copy); });line.append(text, copy);facts.lastElementChild.appendChild(line);
+    });
     fact(facts, "Last seen", node.online ? "Online now" : (Date.parse(node.lastSeen) > 0 ? ui.date(node.lastSeen) : "Never"));fact(facts, "Created", ui.date(node.createdAt));fact(facts, "Expiry", Date.parse(node.expiry) > 0 ? ui.date(node.expiry) : "No expiry");
     fact(facts, "Tags", nodeTags(node).join(", ") || "None");content.appendChild(facts);
     var actions = ui.element("div", "pkg-actions");
     action(actions, "Rename machine", function () {
       ui.formDialog("Rename " + name, "", [{name: "name", label: "Machine name", value: name}], "Save name", async function (value) {
-        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/rename/" + encodeURIComponent(value.name), {method: "POST"});await load();ui.message("Machine renamed.");
+        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/rename/" + encodeURIComponent(value.name), {method: "POST"});await reload("Machine renamed.");
       });
     });
     action(actions, "Edit tags", function () {
       ui.formDialog("Tags for " + name, nodeTags(node).length ? "Separate tags with commas. At least one tag is required." : "Adding tags removes user ownership. This cannot be undone.", [{name: "tags", label: "Tags", value: nodeTags(node).join(", "), maxLength: 1000}], "Save tags", async function (value) {
         var tags = value.tags.split(",").map(function (tag) { return tag.trim(); }).filter(Boolean);
-        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/tags", {method: "POST", body: {tags: tags}});await load();ui.message("Machine tags saved.");
+        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/tags", {method: "POST", body: {tags: tags}});await reload("Machine tags saved.");
       });
     });
     action(actions, "Change user", function () { transfer(node); });
@@ -400,19 +424,42 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     }
     action(actions, "Expire machine", function () {
       ui.formDialog("Expire " + name + "?", "Authentication will be required again.", [], "Expire machine", async function () {
-        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/expire", {method: "POST"});await load();ui.message("Machine expired.");
+        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/expire", {method: "POST"});await reload("Machine expired.");
       }, true);
     });
     action(actions, "Delete machine", function () {
+      var offer = null, remove = null;
       var dialog = ui.formDialog("Delete " + name + "?", "The machine must register again to reconnect. Headscale can then give its address, " + addresses(node) + ", to another machine.", [], "Delete machine", async function () {
-        await ui.api("/api/v1/node/" + encodeURIComponent(id), {method: "DELETE"});await load();ui.message("Machine deleted.");
+        var cleaned = false;
+        // The rules go first, so that the address is never free while they still name it.
+        if (remove && remove.checked) {
+          try { cleaned = (await ui.api("/api/v1/package/policy/remove-device", {method: "POST", body: {nodeId: id}})).changed || offer.hidden; }
+          catch (error) { throw new Error("The access rules could not be removed, so the machine was not deleted. " + error.message); }
+        }
+        try { await ui.api("/api/v1/node/" + encodeURIComponent(id), {method: "DELETE"}); }
+        catch (error) {
+          if (!cleaned) throw error;
+          offer.hidden = true;throw new Error("The access rules were removed, but the machine is still there. " + error.message);
+        }
+        await reload(cleaned ? "Machine deleted. Its access rules were removed." : "Machine deleted.");
       }, true);
       if (!dialog) return;
       var refs = ui.element("p", "pkg-note", "Checking which rules and services use this machine…"), submit = dialog.querySelector('button[type="submit"]');refs.setAttribute("role", "status");
       dialog.querySelector(".pkg-dialog-footer").before(refs);submit.disabled = true;
       references(node).then(function (result) {
-        submit.disabled = false;var box = referenceNote(result, "These settings use this machine or its address. Remove or update them first, or another machine may inherit the access:");
-        refs.textContent = box.hidden ? "No rule or gateway service names this machine’s address." : "";refs.hidden = !box.hidden;refs.after(box);
+        submit.disabled = false;var box;
+        if (result.removable.length) {
+          offer = ui.element("div", "pkg-transfer-refs");remove = ui.element("input");remove.type = "checkbox";remove.checked = true;
+          var label = ui.element("label", "pkg-check"), help = ui.element("p", "pkg-field-help");help.id = "pkg-delete-rules-help";remove.setAttribute("aria-describedby", help.id);
+          var explain = function () {
+            help.textContent = remove.checked ? "Only this machine is taken out. Rules that also name other machines stay for them. Headscale restarts briefly." :
+              "Remove or update these rules first, or another machine may inherit the access: once an address is freed, Headscale can give it to another machine.";
+          };
+          remove.addEventListener("change", explain);explain();label.append(remove, document.createTextNode("Also remove these access rules"));offer.append(label, itemList(result.removable), help);
+          var others = result.rules.filter(function (text) { return !result.removable.includes(text); });
+          box = referenceNote({rules: [], services: others.concat(result.services), ranges: result.ranges, unchecked: result.unchecked}, "These settings also use this machine and are not changed:");
+        } else box = referenceNote(result, "These settings use this machine or its address. Remove or update them first, or another machine may inherit the access:");
+        refs.textContent = box.hidden && !offer ? "No rule or gateway service names this machine’s address." : "";refs.hidden = Boolean(offer) || !box.hidden;refs.after(box);if (offer) refs.after(offer);
       });
     });content.appendChild(actions);
     var routes = Array.from(new Set((node.availableRoutes || []).concat(node.subnetRoutes || [], node.approvedRoutes || [])));
@@ -422,7 +469,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       var save = ui.element("button", "pkg-button", "Save approved routes");save.type = "submit";form.appendChild(save);
       form.addEventListener("submit", async function (event) {
         event.preventDefault();save.disabled = true;
-        try { await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/approve_routes", {method: "POST", body: {routes: inputs.filter(function (input) { return input.checked; }).map(function (input) { return input.value; })}});await load();ui.message("Approved routes saved."); }
+        try { await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/approve_routes", {method: "POST", body: {routes: inputs.filter(function (input) { return input.checked; }).map(function (input) { return input.value; })}});await reload("Approved routes saved."); }
         catch (error) { ui.message(error.message, true);save.disabled = false; }
       });content.appendChild(form);
     }
@@ -451,7 +498,10 @@ window.HeadscalePackage.register("devices", function (ui, page) {
   async function load() {
     var version = ++loading;$("refresh-devices").disabled = true;
     try {
-      var data = await Promise.all([ui.api("/api/v1/node"), ui.api("/api/v1/user")]);if (version !== loading) return;nodes = data[0].nodes || [];users = data[1].users || [];
+      var data = await Promise.all([ui.api("/api/v1/node"), ui.api("/api/v1/user")]);if (version !== loading) return;
+      // Clear only the message of a failed refresh: other errors may still matter.
+      if (!loaded || $("message").textContent.includes(outdated)) ui.message("");
+      nodes = data[0].nodes || [];users = data[1].users || [];loaded = true;stale = false;
       var previous = $("device-user").value || page.url.searchParams.get("user") || "";
       $("device-user").replaceChildren(new Option("All users", ""));$("register-user").replaceChildren();
       users.forEach(function (user) { $("device-user").appendChild(new Option(ui.userName(user), String(user.id))); });
@@ -461,7 +511,11 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       if (nodes.some(function (node) { return userId(node) === "tagged"; })) $("device-user").appendChild(new Option("Tagged machines", "tagged"));
       if (nodes.some(function (node) { return userId(node) === "none"; })) $("device-user").appendChild(new Option("Unassigned machines", "none"));
       $("device-user").value = previous;$("register-submit").disabled = !manualUsers.length;render();
-    } catch (error) { if (version === loading) { ui.message(error.message, true);$("devices").replaceChildren(ui.element("p", "pkg-empty", "Machines could not be loaded. Try Refresh.")); } }
+    } catch (error) {
+      if (version !== loading) return;
+      stale = loaded;ui.message(loaded ? outdated + " " + error.message : error.message, true);
+      if (!loaded) $("devices").replaceChildren(ui.element("p", "pkg-empty", "Machines could not be loaded. Try Refresh."));
+    }
     finally { if (version === loading) $("refresh-devices").disabled = false; }
   }
   $("device-search").addEventListener("input", render);$("device-sort").addEventListener("change", render);
@@ -476,7 +530,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     try {
       var user = users.find(function (user) { return String(user.id) === $("register-user").value; });
       if (!user || !manualUser(user)) throw new Error("Choose a local user.");
-      await ui.api("/api/v1/node/register?user=" + encodeURIComponent(user.name) + "&key=" + encodeURIComponent($("registration-key").value.trim()), {method: "POST"});$("registration-key").value = "";await load();ui.message("Machine registered.");
+      await ui.api("/api/v1/node/register?user=" + encodeURIComponent(user.name) + "&key=" + encodeURIComponent(ui.registrationCode($("registration-key").value)), {method: "POST"});$("registration-key").value = "";await reload("Machine registered.");
     }
     catch (error) { ui.message(error.message, true); }
     finally { $("register-submit").disabled = !users.some(manualUser); }

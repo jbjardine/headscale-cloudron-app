@@ -14,7 +14,11 @@ handle /web/api/* {
 	reverse_proxy 127.0.0.1:8090
 }
 
-@pages not path /web/api/* /web/config.js
+@pages {
+	path /web*
+	not path /web/api/* /web/config.js
+}
+# Check for a new version on every load, so an update is used at once.
 header @pages Cache-Control no-cache
 
 # No console page may be framed by another site: each one leads to the others.

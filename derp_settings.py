@@ -6,7 +6,6 @@ import ipaddress
 import json
 import os
 from pathlib import Path
-import signal
 import stat
 import subprocess
 import tempfile
@@ -234,7 +233,7 @@ class ConfigManager(PolicyManager):
                     raise SettingsError(409, "The configuration changed; reload before applying")
                 _atomic_write(target, candidate, mode)
                 deadline = time.monotonic() + RESTART_TIMEOUT
-                signal.pidfd_send_signal(fd, signal.SIGTERM)
+                self._terminate(fd)
                 signalled = True
                 if not self._wait_exit(fd, max(0, deadline - time.monotonic())):
                     raise SettingsError(503, "Headscale did not stop before the timeout")

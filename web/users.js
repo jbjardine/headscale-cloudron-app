@@ -1,13 +1,14 @@
 window.HeadscalePackage.register("users", function (ui, page) {
   "use strict";
   var $ = page.id;
-  var users = [], nodes = [], keys = [], expanded = new Set(), loading = 0;
+  var users = [], nodes = [], keys = [], expanded = new Set(), loading = 0, loaded = false, stale = false;
   var selected = page.url.searchParams.get("user");if (selected) expanded.add(selected);
+  var outdated = "The list could not be refreshed and may be out of date.";
   function userId(item) { return String((item.user || {}).id || ""); }
   function link(text, href) { var node = ui.element("a", "pkg-button", text);node.href = href;return node; }
   function fact(list, label, value) { list.append(ui.element("dt", "", label), ui.element("dd", "", value)); }
   async function expire(key) {
-    try { await ui.api("/api/v1/preauthkey/expire", {method: "POST", body: {id: String(key.id)}});await load();ui.message("Key expired. Existing machines remain registered."); }
+    try { await ui.api("/api/v1/preauthkey/expire", {method: "POST", body: {id: String(key.id)}});await reload("Key expired. Existing machines remain registered."); }
     catch (error) { ui.message(error.message, true); }
   }
   function render() {
@@ -34,7 +35,7 @@ window.HeadscalePackage.register("users", function (ui, page) {
         var rename = ui.element("button", "pkg-button", "Rename user");rename.type = "button";
         rename.addEventListener("click", function () {
           ui.formDialog("Rename " + name, "Machines and keys are kept.", [{name: "name", label: "Username", value: user.name || name, maxLength: 100}], "Save name", async function (value) {
-            await ui.api("/api/v1/user/" + encodeURIComponent(id) + "/rename/" + encodeURIComponent(value.name), {method: "POST"});await load();ui.message("User renamed.");
+            await ui.api("/api/v1/user/" + encodeURIComponent(id) + "/rename/" + encodeURIComponent(value.name), {method: "POST"});await reload("User renamed.");
           });
         });
         actions.appendChild(rename);
@@ -43,7 +44,7 @@ window.HeadscalePackage.register("users", function (ui, page) {
       if (devices.length) remove.title = "Remove this user's machines before deleting the user.";
       remove.addEventListener("click", function () {
         ui.formDialog("Delete " + name + "?", "The user and their keys will be removed.", [], "Delete user", async function () {
-          await ui.api("/api/v1/user/" + encodeURIComponent(id), {method: "DELETE"});await load();ui.message("User deleted.");
+          await ui.api("/api/v1/user/" + encodeURIComponent(id), {method: "DELETE"});await reload("User deleted.");
         }, true);
       });actions.appendChild(remove);content.appendChild(actions);content.appendChild(ui.element("h3", "", "Active enrollment keys"));
       if (active.length) content.appendChild(ui.keyTable(active.slice(-5), expire));else content.appendChild(ui.element("p", "pkg-muted", "No active enrollment keys for this user."));
@@ -55,14 +56,20 @@ window.HeadscalePackage.register("users", function (ui, page) {
     var version = ++loading;$("refresh-users").disabled = true;
     try {
       var data = await Promise.all([ui.api("/api/v1/user"), ui.api("/api/v1/node"), ui.api("/api/v1/preauthkey")]);if (version !== loading) return;
-      users = data[0].users || [];nodes = data[1].nodes || [];keys = data[2].preAuthKeys || [];render();
-    } catch (error) { if (version === loading) { ui.message(error.message, true);$("users").replaceChildren(ui.element("p", "pkg-empty", "Users could not be loaded. Try Refresh.")); } }
+      users = data[0].users || [];nodes = data[1].nodes || [];keys = data[2].preAuthKeys || [];loaded = true;stale = false;render();
+      if ($("message").classList.contains("pkg-error")) ui.message("");
+    } catch (error) {
+      if (version !== loading) return;
+      stale = loaded;ui.message(loaded ? outdated + " " + error.message : error.message, true);
+      if (!loaded) $("users").replaceChildren(ui.element("p", "pkg-empty", "Users could not be loaded. Try Refresh."));
+    }
     finally { if (version === loading) $("refresh-users").disabled = false; }
   }
+  async function reload(done) { await load();ui.message(stale ? done + " " + outdated : done, stale); }
   $("user-search").addEventListener("input", render);$("user-sort").addEventListener("change", render);$("refresh-users").addEventListener("click", load);
   $("new-user").addEventListener("click", function () {
     ui.formDialog("Create a user", "", [{name: "name", label: "Username", maxLength: 100}, {name: "email", label: "Email (optional)", type: "email", required: false}], "Create user", async function (values) {
-      var data = await ui.api("/api/v1/user", {method: "POST", body: values});expanded.add(String(data.user.id));await load();ui.message("User created.");
+      var data = await ui.api("/api/v1/user", {method: "POST", body: values});expanded.add(String(data.user.id));await reload("User created.");
     });
   });
   return load();

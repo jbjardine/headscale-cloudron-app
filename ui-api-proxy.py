@@ -292,7 +292,8 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
             return
         package_path = request_path.rstrip("/")
         if package_path in ("/api/v1/package/policy", "/api/v1/package/policy/preview",
-                            "/api/v1/package/policy/restore", "/api/v1/package/routes",
+                            "/api/v1/package/policy/restore", "/api/v1/package/policy/remove-device",
+                            "/api/v1/package/routes",
                             "/api/v1/package/relay", "/api/v1/package/ip-versions"):
             try:
                 if package_path == "/api/v1/package/policy" and self.command in ("GET", "HEAD"):
@@ -303,6 +304,8 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
                     result = self.server.policy.preview(safe_json_loads(body or b"{}"))
                 elif package_path == "/api/v1/package/policy/restore" and self.command == "POST":
                     result = self.server.policy.restore(safe_json_loads(body or b"{}"))
+                elif package_path == "/api/v1/package/policy/remove-device" and self.command == "POST":
+                    result = self.server.policy.remove_device(safe_json_loads(body or b"{}"))
                 elif package_path == "/api/v1/package/routes" and self.command in ("GET", "HEAD"):
                     result = self.server.routes.public()
                 elif package_path == "/api/v1/package/routes" and self.command == "PUT":

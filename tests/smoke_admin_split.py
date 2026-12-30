@@ -64,6 +64,14 @@ def ready(port, container):
     raise AssertionError("service did not become ready: " + docker("logs", container, check=False)[-4000:])
 
 
+def console_ready(port):
+    """On a first start, /health answers before the console key exists."""
+    until = time.monotonic() + 30
+    while request(port, "/web/api/v1/user")[0] != 200:
+        if time.monotonic() > until: raise AssertionError("console API did not become ready")
+        time.sleep(0.2)
+
+
 def assert_eq(actual, expected, message):
     if actual != expected:
         raise AssertionError("%s: expected %r, got %r" % (message, expected, actual))
@@ -142,6 +150,7 @@ def main():
         if request(coord_port, "/api/v1/user")[0] not in (401, 403):
             raise AssertionError("legacy native API did not reach Headscale authentication")
         check_device_endpoint(coord_port)
+        console_ready(coord_port)
         check_neighbor(ID)
         check_console_paths(coord_port)
         check_no_framing(coord_port)
@@ -170,6 +179,10 @@ def main():
         inside = docker("exec", COORD, "curl", "-fsS", "-H", "Host: localhost:%s" % admin_port,
                         "http://127.0.0.1:8092/web/")
         if "Headscale" not in inside: raise AssertionError("loopback UI inaccessible")
+        for path, caching in (("/web/", "no-cache"), ("/web/package-ui.js", "no-cache"), ("/web/config.js", "no-store")):
+            sent = docker("exec", COORD, "curl", "-fsS", "-o", "/dev/null", "-w", "%header{cache-control}",
+                          "http://127.0.0.1:8092" + path)
+            assert_eq(sent, caching, "browser caching of " + path)
         for path in ("/web/", "/web/api/v1/user"):
             assert_eq(request(admin_port, path, headers)[0], 200, "admin relay " + path)
         check_no_framing(admin_port, headers)

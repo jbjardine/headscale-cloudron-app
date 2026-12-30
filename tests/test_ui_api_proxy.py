@@ -116,6 +116,20 @@ class ProxyTests(unittest.TestCase):
         manager.restore.assert_not_called()
         self.assertEqual(self.request("/api/v1/package/policy/preview", method="GET")[0], 405)
 
+    def test_device_removal_http_dispatch(self):
+        manager = Mock()
+        manager.remove_device.return_value = {"changed": True}
+        self.server.policy = manager
+        path = "/api/v1/package/policy/remove-device"
+        self.assertEqual(self.request(path, {"nodeId": "2"}, method="POST")[:2], (200, {"changed": True}))
+        manager.remove_device.assert_called_once_with({"nodeId": "2"})
+        manager.remove_device.side_effect = proxy.SettingsError(400, "Headscale rejected the policy: test(s) failed.")
+        self.assertEqual(self.request(path, {"nodeId": "2"}, method="POST")[:2],
+                         (400, {"message": "Headscale rejected the policy: test(s) failed."}))
+        self.assertEqual(self.request(path)[0], 405)
+        self.assertEqual(self.request(path, {"nodeId": "2"}, {"Origin": "https://foreign.test"}, "POST")[0], 403)
+        self.assertEqual(manager.remove_device.call_count, 2)
+
     def test_package_policy_refuses_unsafe_numbers_before_dispatch(self):
         manager = Mock()
         self.server.policy = manager

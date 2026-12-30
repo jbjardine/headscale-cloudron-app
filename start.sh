@@ -151,6 +151,8 @@ fi
 # A full app restart starts a new Headscale process from the current file.
 # Clear only here; a proxy-only restart must report an interrupted operation.
 rm -f "${ACL_PATH}.pending"
+# Likewise, begin with the shortest pause between Headscale start attempts.
+rm -f /run/headscale/start-state
 
 if [ ! -f "${DB_PATH}" ]; then
   touch "${DB_PATH}"

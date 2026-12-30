@@ -183,6 +183,7 @@ const {chromium} = require('playwright');
     const target = (await list()).find(n => n.ipAddresses.includes('100.64.0.1')) || named;same.delete(String(target.id));
     same.set(String(target.id), {ipAddresses: ['100.64.0.1', 'fd7a:115c:a1e0::1'], online: false});
     await refresh.click();await card(target.id).waitFor();await open(target.id, 'Delete machine');
+    await dialog.getByLabel('Also remove these access rules', {exact: true}).uncheck();
     await dialog.getByText(/another machine may inherit the access/).waitFor();assert(await dialog.locator('.pkg-transfer-refs li').count() >= 6);await capture('delete-machine-rules');
     await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
 

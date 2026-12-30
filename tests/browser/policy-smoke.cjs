@@ -106,7 +106,7 @@ async function main() {
     const leavePrompt = page.waitForEvent('dialog');
     const leaveClick = page.getByRole('navigation', {name: 'Main navigation'}).getByRole('link', {name: 'Users', exact: true}).click();
     const confirmation = await leavePrompt;
-    assert.match(confirmation.message(), /discard its policy draft/i);
+    assert.match(confirmation.message(), /discard your unsaved changes/i);
     await confirmation.dismiss();
     await leaveClick;
     assert.match(page.url(), /\/policy\.html$/);
@@ -226,7 +226,7 @@ async function main() {
     await dialog.locator('.pkg-policy-advanced > summary').click();
     await dialog.getByLabel('Source selectors', {exact: true}).fill(laptop.v4 + '\n100.99.99.99');
     await dialog.getByText('policy-laptop (IPv4 only)', {exact: true}).waitFor();
-    await dialog.getByText('Unknown machine 100.99.99.99', {exact: true}).waitFor();
+    await dialog.getByText('100.99.99.99 (no current device)', {exact: true}).waitFor();
     await dialog.getByLabel('Which devices can they reach?', {exact: true}).selectOption('demo-ha');
     await dialog.getByLabel('Which service or port?', {exact: true}).selectOption('tcp:443');
     await save();
@@ -329,7 +329,7 @@ async function main() {
       {id: '81', givenName: 'alice-v4', ipAddresses: ['100.64.0.81'], user: {id: '71'}, tags: []},
       {id: '82', givenName: 'bob-both', ipAddresses: ['100.64.1.82', 'fd7a:115c:a1e0::82'], user: {id: '72'}, tags: []}]}}));
     await page.reload();
-    await ipv4List.getByText('Unknown machine', {exact: false}).first().waitFor();
+    await ipv4List.getByText('(no current device)', {exact: false}).first().waitFor();
     const refused = /No VPN IPv6 address on: alice-v4/;
     for (const [target, expected] of [[issuer + '@', refused], ['alice@example.test', refused], ['alice@', refused], ['100.64.0.0/24', refused],
       ['bob@example.test', null], ['100.64.1.0/24', null], ['fd7a:115c:a1e0::/112', null]]) {
@@ -442,6 +442,72 @@ async function main() {
       {src: pair(nas), dst: pair(laptop), ip: ['tcp:8123']}, {src: pair(laptop), dst: [person], ip: ['tcp:80']}, ...before.grants.slice(7)]);
     assert.deepEqual(after.acls, before.acls.slice(2));assert.deepEqual(after.hosts, before.hosts);
 
+    // Deleting a machine first takes its addresses out of the policy.
+    const readNodes = async () => (await (await request.get(api + '/node')).json()).nodes;
+    const readDocument = async () => (await (await request.get(api + '/package/policy')).json()).document;
+    const names = (value, machine) => [machine.v4, machine.v6].some(address => JSON.stringify(value).includes(address));
+    await replacePolicy(JSON.stringify({...after, tests: [{src: person, accept: [laptop.v4 + ':5000']}]}));
+    const laptopEntry = page.locator(`.pkg-entry[data-node-id="${laptop.id}"]`), deletion = page.getByRole('dialog');
+    const openDeletion = async () => {
+      await page.goto(base + '/web/devices.html');await laptopEntry.locator('summary').click();
+      await laptopEntry.getByRole('button', {name: 'Delete machine', exact: true}).click();await deletion.getByRole('checkbox').waitFor();
+    };
+    const confirmDeletion = () => deletion.getByRole('button', {name: 'Delete machine', exact: true}).click();
+    await openDeletion();
+    const alsoRemove = deletion.getByLabel('Also remove these access rules', {exact: true});
+    assert(await alsoRemove.isChecked(), 'The cleanup is offered by default');
+    await deletion.getByText('Policy test 1', {exact: false}).waitFor();
+    await deletion.getByText('These settings also use this machine and are not changed:', {exact: true}).waitFor();
+    await alsoRemove.uncheck();await deletion.getByText(/another machine may inherit the access/).waitFor();await alsoRemove.check();
+    await confirmDeletion();
+    await deletion.getByText(/could not be removed, so the machine was not deleted\. Headscale rejected the policy: test\(s\) failed/).waitFor({timeout: 60000});
+    await capture('delete-machine-refused');
+    assert((await readNodes()).some(node => node.id === laptop.id), 'A refused cleanup must keep the machine');
+    assert.deepEqual((await readDocument()).grants, after.grants);
+    await replacePolicy(JSON.stringify(after));
+    await openDeletion();await capture('delete-machine-cleanup');
+    await page.setViewportSize({width: 390, height: 844});await capture('delete-machine-cleanup-mobile');
+    assert(await deletion.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'The dialog overflows on mobile');
+    await page.setViewportSize({width: 1280, height: 900});
+    const failDeletion = route => route.request().method() === 'DELETE' ? route.fulfill({status: 500, json: {message: 'Deletion failed on purpose'}}) : route.continue();
+    await page.route('**/web/api/v1/node/*', failDeletion);await confirmDeletion();
+    await deletion.getByText('The access rules were removed, but the machine is still there. Deletion failed on purpose', {exact: true}).waitFor({timeout: 60000});
+    assert.equal(await alsoRemove.isVisible(), false, 'Removed rules are still offered');
+    await page.unroute('**/web/api/v1/node/*', failDeletion);
+    const cleaned = await readDocument();
+    assert(!names(cleaned, laptop));assert.deepEqual(cleaned.hosts, after.hosts);
+    assert.deepEqual(cleaned.grants, after.grants.filter(rule => !names(rule.dst, laptop) && !(names(rule.src, laptop) && !rule.src.includes(person)))
+      .map(rule => ({...rule, src: rule.src.filter(value => !names(value, laptop))})));
+    await confirmDeletion();await page.getByText('Machine deleted. Its access rules were removed.', {exact: true}).waitFor({timeout: 60000});
+    // The next machine receives the freed address, and no access with it.
+    const newcomer = await request.post(api + '/user', {...write, data: {name: 'policy-newcomer'}});assert(newcomer.ok(), await newcomer.text());
+    const code = 'hskey-authreq-' + crypto.randomBytes(12).toString('hex');
+    assert((await request.post(api + '/debug/node', {...write, data: {user: 'policy-newcomer', name: 'policy-next', key: code}})).ok());
+    const next = (await (await request.post(api + '/node/register?user=policy-newcomer&key=' + code, write)).json()).node;
+    assert.deepEqual(next.ipAddresses, [laptop.v4, laptop.v6], 'Headscale gives the freed addresses again');
+    const filter = docker('exec', container, 'curl', '-fsS', 'http://127.0.0.1:9090/debug/filter');
+    assert(filter.includes(nas.v4), filter);assert(!names(filter, laptop), 'The next machine inherited access: ' + filter);
+
+    // A machine removed outside the console leaves rules that name no machine.
+    assert((await request.delete(api + '/node/' + nas.id, write)).ok());
+    await page.goto(base + '/web/policy.html');
+    await rules.getByText(nas.v4 + ' (no current device)', {exact: false}).first().waitFor();
+    await rules.getByText(nas.v4 + ' (alias nas-v4, no current device)', {exact: false}).first().waitFor();
+    await capture('policy-no-current-device');
+    const orphans = rules.getByText('no current device', {exact: false});
+    await page.route('**/web/api/v1/node', route => route.fulfill({status: 500, json: {message: 'unavailable'}}));
+    await page.reload();await page.waitForLoadState('networkidle');await rules.getByText(nas.v4, {exact: false}).first().waitFor();
+    assert.equal(await orphans.count(), 0, 'Nothing is known about machines without their list');
+    await page.unroute('**/web/api/v1/node');
+    // While IPv6 is off, the saved IPv6 address still belongs to its machine.
+    await page.route('**/web/api/v1/node', route => route.fulfill({json: {nodes: [{id: '81', machineKey: 'mkey:81', givenName: 'kept', ipAddresses: [nas.v4]}]}}));
+    await page.route('**/web/api/v1/package/policy', async route => {
+      const response = await route.fetch();await route.fulfill({response, json: {...await response.json(), savedIpv6: [{id: '81', machineKey: 'mkey:81', ipv6: nas.v6}]}});
+    });
+    await page.reload();await rules.getByText('kept', {exact: false}).first().waitFor();
+    assert.equal(await orphans.count(), 0, 'A saved address was reported as unused');
+    await page.unroute('**/web/api/v1/node');await page.unroute('**/web/api/v1/package/policy');
+
     // Headscale accepts case variants. A broad legacy rule must not disappear
     // from the editor or be mistaken for the implicit default.
     const legacy = await replacePolicy('{"ACLs":[{"Action":"accept","Src":["*"],"Dst":["*:*"]}]}\n');
@@ -463,7 +529,7 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
-    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, one line per machine, reverse rules, keyboard choices, draft markers, IPv4 choice and mobile overflow.');
+    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, one line per machine, reverse rules, keyboard choices, draft markers, IPv4 choice, rules of deleted machines and mobile overflow.');
   } finally {
     if (browser) await browser.close();
     try { docker('rm', '-f', '-v', container); } catch (_) {}

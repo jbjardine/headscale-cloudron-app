@@ -130,6 +130,15 @@ def main():
             for path in ("/web/keys.html", "/web/gateway.html", "/web/package-ui.js", "/web/devices.html"):
                 with http.open(base + path) as response:
                     assert response.status == 200 and response.read(), "Missing packaged UI asset"
+                    assert response.headers["Cache-Control"] == "no-cache", "UI asset may be reused without a check"
+                    unchanged = urllib.request.Request(base + path, headers={"If-None-Match": response.headers["ETag"]})
+                try:
+                    http.open(unchanged).close()
+                    raise AssertionError("An unchanged UI asset was sent again")
+                except urllib.error.HTTPError as error:
+                    assert error.code == 304
+            with http.open(base + "/web/config.js") as response:
+                assert response.headers["Cache-Control"] == "no-store", "UI configuration may be cached"
             try:
                 api("POST", "/web/api/v1/user", {"name": "cross-origin"}, {"Origin": "https://untrusted.example"})
                 raise AssertionError("Cross-origin administration was allowed")

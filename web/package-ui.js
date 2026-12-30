@@ -2,7 +2,7 @@
   "use strict";
   if (window.HeadscalePackage) return;
 
-  var activeView, pendingNavigation, reversingHistory, packageInfoRequest;
+  var activeView, pendingNavigation, reversingHistory, packageInfoRequest, lastControl, messageSettled;
   var pageFactories = new Map(), loadedScripts = new Map(), savedScroll = new Map();
   var pages = [
     ["users", "Users", [["circle", {cx:9, cy:8, r:3}], ["path", {d:"M3 21v-2a7 7 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M21 21v-2a6 6 0 0 0-3-5"}]]],
@@ -80,6 +80,14 @@
 
   function userName(user) {
     return user.displayName || user.name || user.email || "User " + user.id;
+  }
+
+  // Finds the ID in a pasted command, registration page address or bare code.
+  function registrationCode(text) {
+    if (/\bauth\s+approve\b/.test(text)) throw new Error("This command approves an SSH connection, not a new device. Run it on the Headscale server.");
+    var match = /hskey-authreq-[\w-]{24}(?![\w-])/.exec(text);
+    if (!match) throw new Error("No complete registration code found. Paste the whole command shown by Headscale; the code in it starts with hskey-authreq-.");
+    return match[0];
   }
 
   async function copy(text, button) {
@@ -251,6 +259,103 @@
     dialog.showModal();(Object.values(inputs)[0] || cancel).focus();return dialog;
   }
 
+  // Pages own #message and may replace its text and class; the button stays outside it.
+  function dismissible(main) {
+    var note = main.querySelector("#message");
+    if (!note) return;
+    var wrap = element("div", "pkg-message"), dismiss = element("button", "pkg-message-dismiss", "×");
+    dismiss.type = "button";dismiss.setAttribute("aria-label", "Dismiss message");note.tabIndex = -1;
+    note.before(wrap);wrap.append(note, dismiss);
+    dismiss.addEventListener("click", function (event) {
+      note.textContent = "";note.hidden = true;
+      if (event.detail) return;
+      if (lastControl && lastControl.node.isConnected) lastControl.node.focus({preventScroll: true});
+      if (focusLost() || document.activeElement === dismiss) main.focus({preventScroll: true});
+    });
+  }
+
+  // Keep the control in use, and anything reached by keyboard, clear of the message.
+  var messageSize = new ResizeObserver(function () {
+    var wrap = activeView.main.querySelector(".pkg-message"), root = document.documentElement;
+    if (!wrap || !wrap.offsetHeight) { root.style.removeProperty("--pkg-message-space");return; }
+    var note = wrap.firstElementChild;note.tabIndex = note.scrollHeight > note.clientHeight ? 0 : -1;
+    root.style.setProperty("--pkg-message-space", wrap.offsetHeight + 24 + "px");
+    window.clearTimeout(messageSettled);
+    messageSettled = window.setTimeout(function () {
+      var position = window.scrollY;
+      requestAnimationFrame(function () { requestAnimationFrame(function () {
+        // Leave a scroll started by the person or the page alone.
+        if (window.scrollY !== position || !wrap.isConnected || !lastControl || !lastControl.node.isConnected) return;
+        var box = lastControl.node.getBoundingClientRect(), covered = wrap.getBoundingClientRect();
+        if (box.height && box.top < covered.bottom && box.bottom > covered.top) window.scrollBy(0, box.top - covered.bottom - 12);
+      }); });
+    }, 50);
+  });
+
+  function focusLost() {
+    var active = document.activeElement;
+    return !active || active === document.body || Boolean(active.closest("dialog:not([open])"));
+  }
+
+  function controlName(node) {
+    return [node.tagName, node.id, node.getAttribute("aria-label") || (node.type === "checkbox" ? node.value : node.textContent)].join("|");
+  }
+
+  function sameControls(scope, name) {
+    return Array.from(scope.querySelectorAll("a[href], button, input, select, textarea, summary")).filter(function (node) { return controlName(node) === name; });
+  }
+
+  function rememberControl(event) {
+    var node = event.target;
+    if (!(node instanceof Element) || node.closest("dialog, .pkg-message")) return;
+    if (event.type === "pointerdown") { if (lastControl && !lastControl.node.contains(node)) lastControl = null;return; }
+    if (!activeView || node === activeView.main || !activeView.main.contains(node)) { lastControl = null;return; }
+    var card = node.closest("[data-node-id], [data-user-id], [data-group-user-id]");
+    var key = card && ["data-node-id", "data-user-id", "data-group-user-id"].find(function (name) { return card.hasAttribute(name); });
+    var region = (card || node).parentElement.closest("[id]"), name = controlName(node), same = sameControls(card || region, name);
+    lastControl = {node: node, region: region, card: card && "[" + key + "=\"" + CSS.escape(card.getAttribute(key)) + "\"]",
+      summary: Boolean(card) && node.parentElement === card && node.matches("summary"), name: name, index: same.indexOf(node), count: same.length};
+  }
+
+  function replacement(control) {
+    if (control.node.isConnected) return control.node;
+    var scope = control.card ? control.region.querySelector(control.card) : control.region;
+    if (!scope) return null;
+    var same = control.summary ? [] : sameControls(scope, control.name);
+    return same.length && same.length === control.count ? same[control.index] : control.card ? scope.querySelector(":scope > summary") : null;
+  }
+
+  // Lists are rebuilt after a change. Put focus back only when that removed it.
+  function restoreFocus(reveal) {
+    var control = lastControl;
+    if (!control || !focusLost() || document.querySelector("dialog[open]")) return;
+    var next = replacement(control);
+    if (next && next.disabled) return;
+    if (next) next.focus({preventScroll: true});
+    if (!focusLost()) { if (reveal) next.scrollIntoView({block: "nearest"});return; }
+    var note = activeView.main.querySelector("#message"), target = note && !note.hidden ? note : control.region;
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus({preventScroll: true});
+  }
+
+  function watchFocus(view) {
+    var waiting = false, observer = new MutationObserver(function () {
+      if (!lastControl) return;
+      if (lastControl.node.disabled || !lastControl.node.isConnected) lastControl.lost = true;
+      if (!lastControl.lost || waiting) return;
+      // Let the page finish rendering and show its result first.
+      waiting = true;
+      window.setTimeout(function () {
+        waiting = false;
+        if (view !== activeView || !lastControl || !lastControl.lost) return;
+        restoreFocus(false);
+        if (lastControl && !lastControl.node.disabled && !focusLost()) lastControl.lost = false;
+      });
+    });
+    observer.observe(view.main, {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
+    view.controller.signal.addEventListener("abort", function () { observer.disconnect(); }, {once: true});
+  }
+
   function stored(name, fallback) { try { return localStorage.getItem(name) || fallback; } catch (_) { return fallback; } }
   function remember(name, value) { try { localStorage.setItem(name, value); } catch (_) { /* Private browsing can disable storage. */ } }
   function theme(value) {
@@ -298,6 +403,7 @@
     var title = element("div", "pkg-mast-title");
     heading.before(mast);mast.appendChild(title);title.appendChild(heading);
     if (description && description.matches("p.pkg-muted")) title.appendChild(description);
+    dismissible(main);
   }
 
   function mount(view) {
@@ -359,8 +465,10 @@
       document.querySelectorAll("dialog.pkg-dialog[open]").forEach(function (dialog) { dialog.close(); });
       previous.main.replaceWith(view.main);
     }
-    activeView = view;
-    updateNavigation(view.name);mount(view);
+    activeView = view;lastControl = null;
+    messageSize.disconnect();
+    var wrap = view.main.querySelector(".pkg-message");if (wrap) messageSize.observe(wrap);
+    updateNavigation(view.name);watchFocus(view);mount(view);
   }
 
   async function visit(url, position, fromHistory) {
@@ -403,7 +511,7 @@
   }
 
   function mayLeave() {
-    return !activeView.isDirty || !activeView.isDirty() || window.confirm("Leave this page and discard its policy draft?");
+    return !activeView.isDirty || !activeView.isDirty() || window.confirm("Leave this page and discard your unsaved changes?");
   }
 
   function restoreHistory(position) {
@@ -469,12 +577,16 @@
       }
       visit(url, Number.isInteger(position) ? position : activeView.position, true);
     });
+    document.addEventListener("focusin", rememberControl);
+    document.addEventListener("pointerdown", rememberControl, true);
+    // Also covers dialogs that a page builds itself.
+    document.addEventListener("close", function (event) { if (event.target.matches("dialog")) restoreFocus(true); }, true);
     window.addEventListener("beforeunload", function (event) {
       if (activeView.isDirty && activeView.isDirty()) { event.preventDefault();event.returnValue = ""; }
     });
   }
 
-  window.HeadscalePackage = { api: api, element: element, userName: userName, copy: copy, showCreatedKey: showCreatedKey,
+  window.HeadscalePackage = { api: api, element: element, userName: userName, registrationCode: registrationCode, copy: copy, showCreatedKey: showCreatedKey,
     date: date, keyState: keyState, keyTable: keyTable, message: message, formDialog: formDialog,
     stored: stored, remember: remember, theme: theme, register: register, packageInfo: packageInfo,
     coordinationOrigin: coordinationOrigin };

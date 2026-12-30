@@ -1,7 +1,7 @@
 window.HeadscalePackage.register("policy", function (ui, page) {
   "use strict";
   var $ = page.id;
-  var state = {base: null, draft: null, revision: null, rollback: false, implicit: false, users: [], nodes: [], nodesLoaded: false, routes: [], conflict: false, preview: null, busy: false};
+  var state = {base: null, draft: null, revision: null, rollback: false, implicit: false, users: [], nodes: [], nodesLoaded: false, savedIpv6: [], routes: [], conflict: false, preview: null, busy: false};
   var clone = function (value) { return JSON.parse(JSON.stringify(value)); };
   var same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
   var own = function (obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); };
@@ -28,6 +28,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   // Redrawing the lists removes the button that had focus. The returned function
   // puts focus on the entry or section concerned once the dialog is closed.
   function changed(selector) {
+    if (state.preview) ui.message("");
     state.preview = null;$("policy-preview").hidden = true;renderPolicy();
     return function () { reveal(selector && page.root.querySelector(selector), "nearest"); };
   }
@@ -44,7 +45,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   function snapshot(data) {
     if (!data || !data.document || typeof data.document !== "object" || Array.isArray(data.document) || data.revision == null) throw new Error("The server returned an invalid policy snapshot.");
     state.base = clone(data.document);state.draft = clone(data.document);state.revision = data.revision;
-    state.rollback = Boolean(data.rollbackAvailable);state.implicit = Boolean(data.implicitAllowAll);state.conflict = false;state.preview = null;$("policy-preview").hidden = true;renderPolicy();
+    state.savedIpv6 = list(data.savedIpv6);state.rollback = Boolean(data.rollbackAvailable);state.implicit = Boolean(data.implicitAllowAll);state.conflict = false;state.preview = null;$("policy-preview").hidden = true;renderPolicy();
   }
   async function loadPolicy() {
     state.busy = true;policyControls();
@@ -65,10 +66,12 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     dialog.appendChild(form);document.body.appendChild(dialog);dialog.addEventListener("close", function () { dialog.remove(); }, {once: true});
     form.addEventListener("submit", async function (event) {
       event.preventDefault();submit.disabled = true;cancel.disabled = true;error.hidden = true;inFlight = true;pending.hidden = !pendingText;
+      // Browsers let a second Escape through a cancelled first one, except with closedby.
+      dialog.setAttribute("closedby", "none");
       var done;
       try { done = await onSubmit(values);dialog.close(); }
       catch (failure) { if (!failure.inField) { error.textContent = failure.message;error.hidden = false; } }
-      finally { inFlight = false;pending.hidden = true;submit.disabled = false;cancel.disabled = false; }
+      finally { inFlight = false;dialog.removeAttribute("closedby");pending.hidden = true;submit.disabled = false;cancel.disabled = false; }
       if (typeof done === "function") done();
     });
     dialog.showModal();var first = form.querySelector("input:not([type=hidden]), select, textarea");(first || cancel).focus();return dialog;
@@ -114,7 +117,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   function nodeName(node) { return node.givenName || node.name || "Machine " + node.id; }
   function nodeAddresses(node) { return list(node.ipAddresses).map(hostAddress).filter(Boolean); }
   function family(address) { return address.includes(":") ? "IPv6" : "IPv4"; }
-  function vpnAddress(address) { return address.startsWith("fd7a:115c:a1e0:") || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address) && address !== "100.100.100.100"; }
+  function vpnAddress(address) { return address.startsWith("fd7a:115c:a1e0:") && address !== "fd7a:115c:a1e0::53" || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address) && address !== "100.100.100.100"; }
   // Split address:port the way Headscale does: optional brackets, last colon.
   function splitPort(value) {
     var bracket = /^\[([^\]]+)\](\/\d+)?:(.+)$/.exec(value);
@@ -127,11 +130,17 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     var hosts = (state.draft || {}).hosts;
     return hostAddress(value) || (hosts && typeof hosts === "object" && own(hosts, value) && typeof hosts[value] === "string" ? hostAddress(hosts[value]) : "");
   }
-  var directory = {nodes: null, map: null};
+  // While IPv6 is off, the server keeps the IPv6 address of each machine.
+  var directory = {nodes: null, saved: null, map: null};
   function nodeAt(address) {
-    if (directory.nodes !== state.nodes) {
-      directory = {nodes: state.nodes, map: new Map()};
-      state.nodes.forEach(function (node) { nodeAddresses(node).forEach(function (item) { if (!directory.map.has(item)) directory.map.set(item, node); }); });
+    if (directory.nodes !== state.nodes || directory.saved !== state.savedIpv6) {
+      directory = {nodes: state.nodes, saved: state.savedIpv6, map: new Map()};
+      var kept = new Map(state.savedIpv6.map(function (item) { return [item.id + " " + item.machineKey, hostAddress(item.ipv6)]; }));
+      state.nodes.forEach(function (node) {
+        var own = nodeAddresses(node), saved = kept.get(node.id + " " + node.machineKey);
+        if (saved && !own.some(function (item) { return family(item) === "IPv6"; })) own.push(saved);
+        own.forEach(function (item) { if (!directory.map.has(item)) directory.map.set(item, node); });
+      });
     }
     return address && directory.map.get(address) || null;
   }
@@ -143,13 +152,16 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       var address = typeof value === "string" ? hostAddress(parts.host) : "", ports = parts.ports, alias = "";
       var node = nodeAt(address);
       if (!address && typeof value === "string" && (node = nodeAt(exactAddress(parts.host)))) { alias = parts.host;address = exactAddress(alias); }
-      if (!node) { items.push({indexes: [index], value: value, address: address, ports: ports, unknown: Boolean(address && state.nodesLoaded && vpnAddress(address))});return; }
+      if (!node) {
+        if (!address && typeof value === "string" && vpnAddress(exactAddress(parts.host))) { alias = parts.host;address = exactAddress(alias); }
+        items.push({indexes: [index], value: value, address: address, ports: ports, aliases: alias ? [alias] : [], unknown: Boolean(address && state.nodesLoaded && vpnAddress(address))});return;
+      }
       var item = items.find(function (other) { return other.node === node && other.ports === ports; });
       if (!item) items.push(item = {indexes: [], node: node, ports: ports, addresses: [], aliases: []});
       item.indexes.push(index);item.addresses.push(address);if (alias) item.aliases.push(alias);
     });
     items.forEach(function (item) {
-      if (item.unknown) item.label = "Unknown machine " + item.address;
+      if (item.unknown) item.label = item.address + " (" + (item.aliases.length ? "alias " + item.aliases[0] + ", " : "") + "no current device)";
       if (!item.node) return;
       var families = Array.from(new Set(item.addresses.map(family))), all = Array.from(new Set(nodeAddresses(item.node).map(family)));
       item.name = nodeName(item.node) + (item.aliases.length ? " (alias " + item.aliases.join(", ") + ")" : "");
@@ -810,7 +822,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     var refocus = function () { $("refresh-policy").focus(); };
     if (hasDraft()) confirmAction("Discard this draft?", "Reloading replaces the local draft with the active policy.", "Discard and reload", async function () { await loadPolicy();return refocus; }, true);else loadPolicy().then(refocus);
   });
-  $("refresh-routes").addEventListener("click", loadRoutes);
+  $("refresh-routes").addEventListener("click", function () { ui.message("");loadRoutes(); });
   page.guard(hasDraft);
   var loaded = Promise.allSettled([ui.api("/api/v1/user"), ui.api("/api/v1/node")]).then(function (results) {
     if (results[0].status === "fulfilled") state.users = list(results[0].value.users);

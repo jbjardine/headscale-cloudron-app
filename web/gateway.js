@@ -1,7 +1,7 @@
 window.HeadscalePackage.register("gateway", function (ui, page) {
   "use strict";
   var $ = page.id;
-  var nodes = [], current = null, polling = false;
+  var nodes = [], current = null, polling = false, saved = null;
   function message(text, error) { $("message").textContent = text;$("message").className = "pkg-notice" + (error ? " pkg-error" : "");$("message").hidden = !text; }
   function status(data) {
     current = data;
@@ -33,7 +33,9 @@ window.HeadscalePackage.register("gateway", function (ui, page) {
       var addresses = node.ipAddresses || [], saved = rule && String(rule.nodeId) === String(node.id) && addresses.includes(rule.targetIp) ? rule.targetIp : null;
       var usual = addresses.find(function (address) { return !address.includes(":"); }) || addresses[0];
       [usual, saved === usual ? null : saved].filter(Boolean).forEach(function (ip) {
-        machine.appendChild(new Option((node.givenName || node.name || "Machine " + node.id) + " · " + ip, node.id + "|" + ip));
+        var name = node.givenName || node.name || "Machine " + node.id, option = new Option((name.length > 24 ? name.slice(0, 23) + "…" : name) + " · " + ip, node.id + "|" + ip);
+        // The closed list has little room: keep the address visible.
+        option.title = name;machine.appendChild(option);
       });
     });
     if (!machine.options.length) { message("No machine has a Headscale VPN address.", true);return; }
@@ -57,11 +59,8 @@ window.HeadscalePackage.register("gateway", function (ui, page) {
     $("allowed-sources").value = s.allowedSources.join("\n");$("max-connections").value = s.maxConnections;$("max-mbps").value = s.maxBytesPerSecond * 8 / 1000000;$("idle-timeout").value = s.idleTimeoutSeconds;
     $("rules").replaceChildren();s.rules.forEach(addRule);sourceFields();status(data);
   }
-  $("add-rule").addEventListener("click", function () { addRule(); });
-  $("source-mode").addEventListener("change", sourceFields);
-  $("gateway-form").addEventListener("submit", async function (event) {
-    event.preventDefault();$("save").disabled = true;message("");
-    var settings = {
+  function formSettings() {
+    return {
       enabled: $("enabled").checked, headscaleUserId: $("headscale-user").value, officialAuthKey: $("official-key").value.trim(), sourceMode: $("source-mode").value,
       allowedSources: $("allowed-sources").value.split(/[\n,]/).map(function (value) { return value.trim(); }).filter(Boolean),
       maxConnections: Number($("max-connections").value), maxBytesPerSecond: Math.round(Number($("max-mbps").value) * 1000000 / 8), idleTimeoutSeconds: Number($("idle-timeout").value),
@@ -70,13 +69,21 @@ window.HeadscalePackage.register("gateway", function (ui, page) {
         return { nodeId: machine[0], targetIp: machine[1], targetPort: Number(row.querySelector(".rule-target-port").value), listenPort: Number(row.querySelector(".rule-listen-port").value) };
       })
     };
-    try { var data = await ui.api("/api/v1/package/gateway", { method: "PUT", body: settings });$("official-key").value = "";status(data);message(settings.enabled ? "Saved. Connecting…" : "Saved. Gateway disabled."); }
+  }
+  function markSaved(settings) { saved = JSON.stringify(Object.assign({}, settings, {officialAuthKey: ""})); }
+  page.guard(function () { return saved !== null && JSON.stringify(formSettings()) !== saved; });
+  $("add-rule").addEventListener("click", function () { addRule(); });
+  $("source-mode").addEventListener("change", sourceFields);
+  $("gateway-form").addEventListener("submit", async function (event) {
+    event.preventDefault();$("save").disabled = true;message("");
+    var settings = formSettings();
+    try { var data = await ui.api("/api/v1/package/gateway", { method: "PUT", body: settings });markSaved(settings);$("official-key").value = "";status(data);message(settings.enabled ? "Saved. Connecting…" : "Saved. Gateway disabled."); }
     catch (error) { message(error.message, true); }
     finally { $("save").disabled = false; }
   });
   var initial = Promise.all([ui.api("/api/v1/user"), ui.api("/api/v1/node"), ui.api("/api/v1/package/gateway")]).then(function (results) {
     (results[0].users || []).forEach(function (user) { $("headscale-user").appendChild(new Option(ui.userName(user), String(user.id))); });
-    nodes = results[1].nodes || [];$("no-machines").hidden = Boolean(nodes.length);$("add-rule").disabled = !nodes.length;showSettings(results[2]);$("save").disabled = false;
+    nodes = results[1].nodes || [];$("no-machines").hidden = Boolean(nodes.length);$("add-rule").disabled = !nodes.length;showSettings(results[2]);markSaved(formSettings());$("save").disabled = false;
   }).catch(function (error) { message(error.message, true); });
   page.every(async function () {
     if (polling || document.hidden || !current) return;polling = true;

@@ -9,79 +9,46 @@ SOCKET_PATH="/run/headscale/headscale.sock"
 HEADSCALE_API_URL="${HEADSCALE_API_URL:-http://127.0.0.1:8081}"
 UI_APIKEY_EXPIRATION="${UI_APIKEY_EXPIRATION:-3650d}"
 
+# Headscale starts only once the services it needs answer, so never give up.
 wait_for_api() {
   waited=0
-  while [ "${waited}" -lt 30 ]; do
-    if curl -fsS "${HEADSCALE_API_URL}/health" >/dev/null 2>&1; then
-      return 0
+  until [ -S "${SOCKET_PATH}" ] && curl -fsS --max-time 5 "${HEADSCALE_API_URL}/health" >/dev/null 2>&1; do
+    waited=$((waited + 1))
+    if [ "${waited}" -eq 60 ]; then
+      echo "Headscale is not ready yet; the console opens once it is" >&2
     fi
     sleep 1
-    waited=$((waited + 1))
   done
-
-  return 1
 }
 
+# Only an explicit refusal makes a key invalid. No answer means Headscale is
+# restarting: keep the key and ask again.
 api_key_is_valid() {
   candidate_key="$1"
   if [ -z "${candidate_key}" ]; then
     return 1
   fi
 
-  waited=0
-  while [ "${waited}" -lt 5 ]; do
-    if curl -fsS \
+  refused=0
+  while [ "${refused}" -lt 5 ]; do
+    status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
       -H "Accept: application/json" \
       -H "Authorization: Bearer ${candidate_key}" \
-      "${HEADSCALE_API_URL}/api/v1/user" >/dev/null 2>&1; then
-      return 0
-    fi
+      "${HEADSCALE_API_URL}/api/v1/user" 2>/dev/null || true)"
+    case "${status}" in
+      2??) return 0 ;;
+      4??) refused=$((refused + 1)) ;;
+    esac
     sleep 1
-    waited=$((waited + 1))
   done
 
   return 1
 }
 
 create_api_key() {
-  key_json="$(headscale --config "${CONFIG_PATH}" apikeys create --expiration "${UI_APIKEY_EXPIRATION}" --output json)"
+  key_json="$(headscale --config "${CONFIG_PATH}" apikeys create --expiration "${UI_APIKEY_EXPIRATION}" --output json)" || return 1
   printf '%s' "${key_json}" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["key"] if isinstance(v, dict) else v)'
 }
-
-max_wait=60
-waited=0
-while [ ! -S "${SOCKET_PATH}" ] && [ "${waited}" -lt "${max_wait}" ]; do
-  sleep 1
-  waited=$((waited + 1))
-done
-
-if [ ! -S "${SOCKET_PATH}" ]; then
-  echo "Headscale socket not ready; skipping UI init" >&2
-  exit 0
-fi
-
-if ! wait_for_api; then
-  echo "Headscale API not ready; skipping UI init" >&2
-  exit 0
-fi
-
-api_key="$(cat "${KEY_FILE}" 2>/dev/null || true)"
-if ! api_key_is_valid "${api_key}"; then
-  if [ -s "${KEY_FILE}" ]; then
-    backup_path="${KEY_FILE}.invalid-$(date -u +%Y%m%d%H%M%S)"
-    mv "${KEY_FILE}" "${backup_path}"
-    chmod 600 "${backup_path}"
-  fi
-
-  api_key="$(create_api_key)"
-  if ! api_key_is_valid "${api_key}"; then
-    echo "New Headscale UI API key did not validate" >&2
-    exit 1
-  fi
-
-  printf '%s\n' "${api_key}" > "${KEY_FILE}"
-  chmod 600 "${KEY_FILE}"
-fi
 
 cat > "${UI_CONFIG}" <<EOF
 (function () {
@@ -94,3 +61,27 @@ cat > "${UI_CONFIG}" <<EOF
   }
 })();
 EOF
+
+wait_for_api
+
+api_key="$(cat "${KEY_FILE}" 2>/dev/null || true)"
+if ! api_key_is_valid "${api_key}"; then
+  if [ -s "${KEY_FILE}" ]; then
+    backup_path="${KEY_FILE}.invalid-$(date -u +%Y%m%d%H%M%S)"
+    mv "${KEY_FILE}" "${backup_path}"
+    chmod 600 "${backup_path}"
+  fi
+
+  until api_key="$(create_api_key)" && [ -n "${api_key}" ]; do
+    echo "The console key could not be created; next try in 30 s" >&2
+    sleep 30
+  done
+  if ! api_key_is_valid "${api_key}"; then
+    echo "New Headscale UI API key did not validate" >&2
+    exit 1
+  fi
+
+  # The console is already being served: never show it a partial key.
+  (umask 077; printf '%s\n' "${api_key}" > "${KEY_FILE}.new")
+  mv "${KEY_FILE}.new" "${KEY_FILE}"
+fi

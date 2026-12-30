@@ -41,8 +41,28 @@
           <p id="connect-preview-note" class="pkg-field-help" hidden>This demo address works on this computer only. Use your real Headscale address on another device.</p>
           <a id="connect-help" class="pkg-inline-link" target="_blank" rel="noopener noreferrer">Show Tailscale’s steps</a>
         </li>
-        <li><h3>Sign in and confirm</h3><p>Open the link Tailscale gives you. If your administrator set up Cloudron sign-in, sign in and choose <strong>Confirm registration</strong>. Return to Tailscale and check that it says <strong>Connected</strong>.</p>
-          <p class="pkg-field-help">If you are asked for approval or cannot sign in, contact the person who manages your Headscale network.</p></li>
+        <li><h3>Approve the device</h3><p>Open the link Tailscale gives you. You will see one of these pages:</p>
+          <ul>
+            <li><strong>A sign-in page:</strong> sign in, then choose <strong>Confirm registration</strong>.</li>
+            <li><strong>A page with a command:</strong> you do not need to run it. Copy it and paste it below.</li>
+          </ul>
+          <details id="connect-register" class="pkg-connect-register">
+            <summary>Headscale shows a command instead of a sign-in page? Paste it here</summary>
+            <form id="connect-register-form">
+              <label for="connect-code">Command from the Headscale page</label>
+              <input id="connect-code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="headscale auth register --auth-id …" aria-describedby="connect-code-help">
+              <p id="connect-code-help" class="pkg-field-help">The address of that page works too.</p>
+              <label for="connect-user">Headscale user for this device</label>
+              <select id="connect-user" disabled><option value="">Loading users…</option></select>
+              <button id="connect-user-retry" type="button" class="pkg-button" hidden>Load users again</button>
+              <div id="connect-new-user" hidden>
+                <label for="connect-username">New username</label><input id="connect-username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100">
+              </div>
+              <div class="pkg-actions"><button id="connect-add" class="pkg-button pkg-primary" disabled>Add this device</button></div>
+              <p id="connect-register-message" role="status" aria-live="polite" hidden></p>
+            </form>
+          </details>
+          <p>Return to Tailscale and check that it says <strong>Connected</strong>.</p></li>
       </ol>
     </section>
     <details class="pkg-card pkg-advanced" id="key-options">

@@ -28,7 +28,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import sqlite3
 import stat
 import sys
@@ -567,7 +566,7 @@ class IpVersionManager(ConfigManager):
                 _write_json(path, journal)
             deadline = time.monotonic() + CHANGE_TIMEOUT
             try:
-                signal.pidfd_send_signal(fd, signal.SIGTERM)
+                self._terminate(fd)
                 if not self._wait_exit(fd, max(0, deadline - time.monotonic())):
                     raise SettingsError(503, "Headscale did not stop before the timeout")
                 self._watch(journal["after"], "after", deadline)
@@ -607,7 +606,7 @@ class IpVersionManager(ConfigManager):
                     fd = None
                 if fd is not None:
                     try:
-                        signal.pidfd_send_signal(fd, signal.SIGTERM)
+                        self._terminate(fd)
                         self._wait_exit(fd, max(0, deadline - time.monotonic()))
                     finally:
                         os.close(fd)
