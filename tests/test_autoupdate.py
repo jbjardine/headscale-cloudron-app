@@ -24,6 +24,26 @@ class AutoupdateTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "downgrade"):
             updater.refuse_downgrade("Headscale", "0.29.4", "0.29.3")
 
+    def test_changelog_section_stops_at_the_next_version(self):
+        text = "# Changelog\n\n## 1.2.3-2 - 2026-01-02\n\n- One\n  wrapped\n- Two\n\n## 1.2.3-1 - 2026-01-01\n\n- Old\n"
+        self.assertEqual(updater.changelog_section(text, "1.2.3-2"), "- One\n  wrapped\n- Two")
+        self.assertEqual(updater.changelog_section(text, "1.2.3-1"), "- Old")
+        self.assertEqual(updater.changelog_section(text, "1.2.3-3"), "")
+        self.assertEqual(updater.changelog_section(text.replace("-2 -", "-22 -"), "1.2.3-2"), "")
+
+    def test_headscale_stays_in_its_series(self):
+        def release(tag, **flags):
+            asset = {"name": f"headscale_{tag[1:]}_linux_amd64", "digest": "sha256:" + "a" * 64}
+            return {"tag_name": tag, "assets": [asset], **flags}
+
+        releases = [release("v0.30.0"), release("v0.29.11-beta.1", prerelease=True), release("v0.29.12", draft=True),
+                    release("v0.29.10"), release("v0.29.9")]
+        with patch.object(updater, "request_json", return_value=releases), patch("builtins.print") as output:
+            self.assertEqual(updater.headscale_latest("0.29.9")["version"], "0.29.10")
+            self.assertIn("0.30.0", output.call_args.args[0])
+            with self.assertRaisesRegex(SystemExit, "0.28"):
+                updater.headscale_latest("0.28.0")
+
     def test_pending_package_is_prepared_once_and_published_version_is_unchanged(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -40,10 +60,12 @@ class AutoupdateTests(unittest.TestCase):
             _, docker = updater.parse_dockerfile()
             manifest = json.loads(paths["MANIFEST"].read_text())
             versions = json.loads(paths["VERSIONS"].read_text())
-            versions["versions"][manifest["version"]]["publishState"] = "testing"
-            paths["VERSIONS"].write_text(json.dumps(versions))
-            original_changelog = paths["CHANGELOG"].read_text()
-            with patch.multiple(updater, ROOT=root, GATEWAY=gateway, RELEASE_NOTES=root / "dist/release-notes.md", **paths), \
+            staged = manifest["upstreamVersion"] + "-99"
+            manifest["version"] = staged
+            paths["MANIFEST"].write_text(json.dumps(manifest))
+            paths["CHANGELOG"].write_text(paths["CHANGELOG"].read_text().replace(
+                "# Changelog\n\n", f"# Changelog\n\n## {staged} - 2026-01-01\n\n- First\n- Second\n\n", 1))
+            with patch.multiple(updater, ROOT=root, GATEWAY=gateway, **paths), \
                  patch.object(updater, "headscale_latest", return_value={"version": docker["headscale_version"], "sha256": docker["headscale_sha256"]}), \
                  patch.object(updater, "headscale_ui_latest", return_value={"version": docker["headscale_ui_version"], "sha256": docker["headscale_ui_sha256"]}), \
                  patch.object(updater, "tailscale_latest", return_value={"version": state["tailscale_version"], "go_version": "1.26.6"}), \
@@ -51,11 +73,13 @@ class AutoupdateTests(unittest.TestCase):
                  patch.object(updater, "alpine_digest", return_value=state["alpine_digest"]), \
                  patch("sys.argv", ["autoupdate", "--github-output", str(root / "outputs")]):
                 self.assertEqual(updater.main(), 0)
-                self.assertIn("changed=true", (root / "outputs").read_text())
+                self.assertEqual((root / "outputs").read_text(), f"changed=true\ntag=v{staged}\n")
                 published = json.loads(paths["VERSIONS"].read_text())
-                self.assertEqual(published["versions"][manifest["version"]]["publishState"], "published")
-                self.assertEqual(json.loads(paths["MANIFEST"].read_text())["version"], manifest["version"])
-                self.assertEqual(paths["CHANGELOG"].read_text().count("## " + manifest["version"]), original_changelog.count("## " + manifest["version"]))
+                self.assertEqual(published["versions"][staged]["publishState"], "published")
+                self.assertEqual(published["versions"][staged]["manifest"]["changelog"], "- First\n- Second")
+                self.assertEqual({key: value for key, value in published["versions"].items() if key != staged}, versions["versions"])
+                self.assertEqual(json.loads(paths["MANIFEST"].read_text())["version"], staged)
+                self.assertEqual(paths["CHANGELOG"].read_text().count("## " + staged), 1)
                 saved = {name: path.read_bytes() for name, path in paths.items()}
                 (root / "outputs").write_text("")
                 self.assertEqual(updater.main(), 0)

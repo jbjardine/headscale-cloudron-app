@@ -128,11 +128,33 @@ The package advertises Cloudron's external STUN port while keeping the container
 
 The image smoke test enables DERP only in disposable local data, registers two SDK clients, relays packets in both directions through the packaged proxy, rejects an unknown node and checks a real STUN binding response. It repeats these checks after restart and confirms the relay's private identity persists.
 
-## Weekly updates
+## Releases and updates
 
-Every Monday at **03:17 UTC**, `Autopublish upstream updates` checks stable Headscale, Headscale UI, Tailscale SDK and Alpine releases. It can also be run manually from `main`; dispatches from other branches or tags stop before preparing a release. It rejects downgrades, verifies binary/archive SHA256 hashes and Go module checksums, updates versions/checksums and prepares the next Cloudron package version.
+Two events start a release:
 
-Before publishing, it runs API/security regression tests, local tsnet forwarding tests, a reachable-vulnerability check with the Go vulnerability database, a Docker build, real packaged key creation/expiration and SDK enrollment tests, embedded DERP/STUN checks, restart persistence checks, desktop/mobile browser flows, Cloudron catalog verification and workflow lint. A failure stops publication. The **same tested image** is pushed to GHCR before the Git tag and Cloudron catalog update; a failed image push cannot advertise a missing image. Missing release artifacts can be repaired without overwriting an existing version tag. A pre-existing tag is reused only when its registry manifest digest matches the authenticated frozen OCI manifest exactly; otherwise publication stops for reconciliation. The `latest` tag remains intentionally mutable.
+- **A merged pull request that raises the version.** Change `version` in `CloudronManifest.json` and add a matching section to `CHANGELOG.md`. Leave `CloudronVersions.json` alone: the release adds the catalog entry.
+- **The weekly check**, every Monday at **03:17 UTC**. It looks for stable updates of the packaged Headscale series, Headscale UI, Tailscale SDK and Alpine releases, rejects downgrades, verifies SHA256 hashes and Go module checksums, and prepares the next package version. You can also start it by hand from `main`. A new Headscale series, such as 0.30, is only reported: it can change settings or migrate the database, so it needs a pull request.
+
+```mermaid
+flowchart LR
+    A[Merged version or weekly check] --> B[Prepare release]
+    B -->|release/catalog-* branch| C[Build and test]
+    C --> D[Image on GHCR]
+    D --> E[Catalog on main]
+    E --> F[Git tag and GitHub release]
+```
+
+| Workflow | Role |
+| --- | --- |
+| `ci.yml` | Runs the checks on pull requests |
+| `build-and-validate.yml` | The checks themselves, shared by pull requests and releases |
+| `autopublish-upstream.yml` | Prepares the release commit and pushes its branch |
+| `release.yml` | Tests that branch, then publishes it |
+| `maintain.yml` | Keeps pull requests up to date and merges minor and patch Dependabot updates, except those that edit workflows |
+
+The checks cover the Cloudron catalog, API and security regressions, tsnet forwarding, known Go vulnerabilities, key creation and SDK enrollment in the packaged image, DERP/STUN, restart persistence, desktop and mobile browser flows, and workflow lint. The image that passed them is the one pushed to GHCR, before the catalog lists it, so Cloudron never offers a version without an image. An image already listed in the catalog is never replaced. `latest` follows the newest release.
+
+If a release fails, an issue is opened with a link to the run. Use **Re-run failed jobs** within a day, or start `Prepare release` again. Completed steps are skipped. `Prepare release` also runs after every merge and first finishes a current version that has no GitHub release.
 
 The current package tracks:
 
@@ -141,9 +163,11 @@ The current package tracks:
 - Tailscale gateway SDK `1.106.7`
 - Alpine `3.25`
 
-The preparation job freezes tracked source files and generated release notes before any updated dependency code runs. A separate build job exports the image before running it. Validation and publication each download those original artifacts by immutable IDs and verify their SHA256 digests and Docker image identity. Go SDK tests run inside a container with read-only sources, isolated caches and no host credentials or Docker socket. All preparation/build/test jobs have read permissions and no persisted checkout credentials. Only the publishing job has write permissions; it uses a helper from the reviewed base commit to handle release inputs as data and copy the allowed release files. The public source archive also comes from the original snapshot. Automatic publication stops before pushing an image if `main` has advanced during validation. Manual GHCR publishing uses the same build, validation and artifact checks.
+Checks never receive a token that can write. They run with read permissions and no saved checkout credentials, and Go SDK tests run in a container with read-only sources and no Docker socket. The image is saved before it runs, and the publishing job verifies its SHA256 digest. GitHub independently requires the `validate-and-build` check before `main` accepts the catalog commit.
 
-Automatic checks publish package releases; Cloudron's own update/backup settings control installation on a running server. Only the publication jobs receive `GITHUB_TOKEN` repository contents or package write permissions. The automatic catalog commit is tested on a dedicated `release/catalog-*` branch using a genuine push-triggered CI run. Configure a private GitHub App installed only on this repository with Contents read/write (no ruleset bypass), its client ID in `CATALOG_APP_CLIENT_ID` and its private key in `CATALOG_APP_PRIVATE_KEY`. The short-lived installation token is used only for the candidate branch push. The repository token polls the exact SHA and fast-forwards `main` only after successful CI; GitHub independently enforces the required check. If the App is not configured, publication fails before pushing a version image. Both publishing workflows share one concurrency queue (up to 100 pending runs). Build, validation, and publication explicitly enable the containerd image store to preserve OCI manifest identity. CI tests the save/load/push round trip using a disposable loopback-only registry; it does not push test images to GHCR.
+`Prepare release` and `Maintain pull requests` need a private GitHub App installed only on this repository, with Contents read/write and no ruleset bypass. Store its client ID in `CATALOG_APP_CLIENT_ID` and its private key in `CATALOG_APP_PRIVATE_KEY`. A push made with the default `GITHUB_TOKEN` starts no workflow, so without the App neither release branches nor refreshed pull requests would be tested.
+
+Cloudron's own update and backup settings control installation on a running server.
 
 ## Build and test
 

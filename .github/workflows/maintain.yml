@@ -3,22 +3,22 @@ on:
   workflow_run:
     workflows: ['CI']
     types: [completed]
+  push:
+    branches: [main]
   schedule:
     - cron: '37 5 * * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
-  actions: write
+  contents: read
+  pull-requests: read
   checks: read
-
-concurrency:
-  group: maintain-pull-requests
-  cancel-in-progress: false
 
 jobs:
   maintain:
+    concurrency:
+      group: maintain-pull-requests
+      cancel-in-progress: false
     if: >-
       github.repository == 'jbjardine/headscale-cloudron-app' &&
       github.ref == 'refs/heads/main' &&
@@ -31,8 +31,18 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      # Branch updates and merges made with GITHUB_TOKEN would not start CI.
+      - name: Create restricted write token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CATALOG_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CATALOG_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
       - name: Refresh branches and merge verified minor and patch updates
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECKED_SHA: ${{ github.event.workflow_run.head_branch != 'main' && github.event.workflow_run.head_sha || '' }}
-        run: python3 .github/maintain.py ci.yml validate-and-build
+          WRITE_TOKEN: ${{ steps.app.outputs.token }}
+          APP_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
+        run: python3 .github/maintain.py validate-and-build

@@ -1,6 +1,4 @@
-#!/usr/bin/env python3
 """Publish immutable single-platform release tags from an authenticated OCI archive."""
-import argparse
 import hashlib
 import json
 import re
@@ -73,33 +71,13 @@ def docker(*args):
     subprocess.run(['docker', *args], check=True)
 
 
-def publish(image, tag, expected):
+def publish(image, tag, expected, *, listed):
     current = remote_image_id(image, tag)
-    if current is not None:
-        if current != expected:
-            raise RuntimeError(f'{tag} already refers to a different image; refusing to overwrite')
-        print(f'{tag} already refers to the validated manifest; reusing it')
+    if current == expected or (current and listed):
+        print(f'{tag} is already published; keeping its image')
         return
+    # An image that no catalog lists is left over from a failed release.
     docker('tag', CANDIDATE, f'{image}:{tag}')
     docker('push', f'{image}:{tag}')
     if remote_image_id(image, tag) != expected:
         raise RuntimeError('Published manifest differs from the frozen manifest; refusing catalog update')
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('image')
-    parser.add_argument('tag')
-    parser.add_argument('archive')
-    parser.add_argument('--verify-only', action='store_true')
-    args = parser.parse_args()
-    expected = archive_manifest_digest(args.archive)
-    if args.verify_only:
-        if remote_image_id(args.image, args.tag) != expected:
-            raise RuntimeError('Release registry manifest is absent or divergent')
-    else:
-        publish(args.image, args.tag, expected)
-
-
-if __name__ == '__main__':
-    main()
