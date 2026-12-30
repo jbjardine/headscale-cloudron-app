@@ -210,7 +210,7 @@
     node.textContent = text;node.className = "pkg-notice" + (error ? " pkg-error" : "");node.hidden = !text;
   }
 
-  function formDialog(title, description, fields, action, callback, dangerous) {
+  function formDialog(title, description, fields, action, callback, dangerous, pendingText) {
     var dialog = element("dialog", "pkg-dialog"), form = element("form");
     var heading = element("h2", "", title);heading.id = "pkg-action-title";dialog.setAttribute("aria-labelledby", heading.id);
     form.appendChild(heading);form.appendChild(element("p", "pkg-muted", description));
@@ -222,18 +222,31 @@
       form.appendChild(label);form.appendChild(input);inputs[field.name] = input;
     });
     var error = element("p", "pkg-notice pkg-error");error.hidden = true;error.setAttribute("role", "alert");form.appendChild(error);
+    var pending = element("p", "pkg-note");pending.hidden = true;pending.tabIndex = -1;pending.setAttribute("role", "status");form.appendChild(pending);
     var actions = element("div", "pkg-actions pkg-dialog-footer");
     var cancel = element("button", "pkg-button", "Cancel");cancel.type = "button";cancel.addEventListener("click", function () { dialog.close(); });
     var submit = element("button", "pkg-button " + (dangerous ? "pkg-danger" : "pkg-primary"), action);submit.type = "submit";
     actions.append(cancel, submit);form.appendChild(actions);dialog.appendChild(form);document.body.appendChild(dialog);
     dialog.addEventListener("close", function () { dialog.remove(); }, {once: true});
+    var running = false;
+    function busy(value) {
+      running = value;submit.disabled = value;cancel.disabled = value;form.setAttribute("aria-busy", String(value));
+      // Browsers let a second Escape through a cancelled first one, except with closedby.
+      if (value) dialog.setAttribute("closedby", "none"); else dialog.removeAttribute("closedby");
+      pending.hidden = !value;pending.textContent = value ? pendingText || "Working…" : "";
+    }
+    dialog.addEventListener("cancel", function (event) { if (running) event.preventDefault(); });
     form.addEventListener("submit", async function (event) {
-      event.preventDefault();submit.disabled = true;cancel.disabled = true;error.hidden = true;
+      event.preventDefault();if (running) return;
+      busy(true);error.hidden = true;pending.focus();
       try {
         var values = {};Object.keys(inputs).forEach(function (name) { values[name] = inputs[name].value.trim(); });
         await callback(values);dialog.close();
-      } catch (failure) { error.textContent = failure.message;error.hidden = false; }
-      finally { submit.disabled = false;cancel.disabled = false; }
+      } catch (failure) {
+        busy(false);
+        if (dialog.open) { error.textContent = failure.message;error.hidden = false;submit.focus(); }
+        else if (failure.name !== "AbortError") message("“" + title + "” failed: " + failure.message, true);
+      }
     });
     dialog.showModal();(Object.values(inputs)[0] || cancel).focus();return dialog;
   }

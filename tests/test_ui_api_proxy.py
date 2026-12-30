@@ -147,6 +147,33 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(self.request("/api/v1/preauthkey/expire", {"id": "8"})[0], 200)
         self.assertEqual(Upstream.mutations, [{"id": "8"}])
 
+    def test_package_relay_http_dispatch(self):
+        self.server.relay = Mock()
+        self.addCleanup(delattr, self.server, "relay")
+        self.server.relay.public.return_value = {"editable": True, "revision": "abc"}
+        self.server.relay.save.side_effect = proxy.SettingsError(409, "stale")
+        self.assertEqual(self.request("/api/v1/package/relay")[1]["revision"], "abc")
+        status, response, _ = self.request("/api/v1/package/relay", {"revision": "old"}, method="PUT")
+        self.assertEqual((status, response["message"]), (409, "stale"))
+        self.server.relay.save.assert_called_once_with({"revision": "old"})
+        self.server.relay.check.return_value = {"errors": {"ipv4": "wrong"}}
+        self.assertEqual(self.request("/api/v1/package/relay", {"ipv4": "x"}, method="POST")[1]["errors"], {"ipv4": "wrong"})
+        self.server.relay.check.assert_called_once_with({"ipv4": "x"})
+        self.assertEqual(self.request("/api/v1/package/relay", {}, method="DELETE")[0], 405)
+        self.assertEqual(self.request("/api/v1/package/relay", {}, {"Origin": "https://foreign.test"}, method="PUT")[0], 403)
+
+    def test_package_ip_versions_http_dispatch(self):
+        self.server.ip_versions = Mock()
+        self.addCleanup(delattr, self.server, "ip_versions")
+        self.server.ip_versions.public.return_value = {"editable": True, "ipv6": True}
+        self.server.ip_versions.save.side_effect = proxy.SettingsError(409, "stale")
+        path = "/api/v1/package/ip-versions"
+        self.assertTrue(self.request(path)[1]["ipv6"])
+        self.assertEqual(self.request(path, {"revision": "old", "ipv6": False}, method="PUT")[0], 409)
+        self.server.ip_versions.save.assert_called_once_with({"revision": "old", "ipv6": False})
+        self.assertEqual(self.request(path, {}, method="POST")[0], 405)
+        self.assertEqual(self.request(path, {}, {"Origin": "https://foreign.test"}, method="PUT")[0], 403)
+
     def test_package_information_does_not_expose_credentials(self):
         manifest = json.dumps({"version": "0.29.4-3", "secret": "not-for-the-browser"})
         with patch("builtins.open", mock_open(read_data=manifest)), patch.object(proxy, "coordination_origin", return_value=proxy.APP_ORIGIN), patch.dict(proxy.os.environ, {

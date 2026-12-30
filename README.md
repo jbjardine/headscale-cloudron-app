@@ -57,9 +57,13 @@ Devices stay connected during the switch. The console on the main address closes
 
 Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode is available in the navigation. Leaving an unsaved policy draft prompts for confirmation.
 
-Open **Access policy** to manage local groups, grants, ACLs and Tailscale SSH rules. Choose who can connect, which devices they can reach and the service or system account to allow. Policy selectors and legacy ACL creation are available under **Advanced options**. Review the draft before applying it. The editor uses the active policy file and keeps an exact copy of the previous version for restoration. Applying or restoring a policy briefly restarts Headscale. The preview also shows formatting and comment changes from saving the file as JSON. If you are switching from the default allow-all policy to explicit rules, include the management flows you rely on.
+Open **Access policy** to manage local groups, grants, ACLs and Tailscale SSH rules. Choose who can connect, which devices they can reach and the service or system account to allow. A machine can be the source or the destination of a rule: picking it covers its IPv4 and IPv6 addresses, and an option adds the reverse rule. Rules for a user, a group or a tag already cover both IP versions. A rule for a machine stores its addresses, so review it when that machine is deleted or changes user. Policy selectors and legacy ACL creation are available under **Advanced options**. Review the draft before applying it. The editor uses the active policy file and keeps an exact copy of the previous version for restoration. Applying or restoring a policy briefly restarts Headscale. The preview also shows formatting and comment changes from saving the file as JSON. If you are switching from the default allow-all policy to explicit rules, include the management flows you rely on.
+
+Use the **IP versions** section to turn off VPN IPv4 for everyone, a user, a group, a tag or one machine, for example when a `100.x` address conflicts with another network. The machines then use their VPN IPv6 address only, and turning IPv4 back on restores the same address. Headscale has no equivalent setting for IPv6. Removing a prefix from `config.yaml` instead can reassign addresses that existing rules still name.
 
 Use the **Routes** section to approve or withdraw advertised subnet routes and exit nodes. Route approvals take effect separately from policy drafts, and the policy controls which devices may use an approved route. Settings outside the editor, including automatic route approvals, are preserved.
+
+Use **Change user** on a machine in **Devices** to move it to another user. Headscale fixes the owner when a machine registers, so the machine has to sign in again: the console creates a one-hour, single-use key and shows the command to run on it. The machine gets a new entry and new VPN addresses. The console then offers to approve the same routes, delete the old entry and keep the name, and lists the rules and gateway services that still use the old address.
 
 Tagged machines have their own group. In Headscale 0.29, assigning tags removes user ownership permanently; the tags dialog states this before saving.
 
@@ -119,7 +123,7 @@ For tagged cloud clients and a tagged gateway, merge an appropriate grant into y
 | Bandwidth | Shared across services and both directions; 0 is unlimited; at most a 16 KiB burst |
 | Idle timeout | Default 900 seconds, renewed by traffic in either direction |
 
-Saved node IDs and their addresses are checked against the local Headscale API before startup and every new forwarded connection. Deleting a machine or reassigning its VPN address does not silently redirect a service to a replacement machine; missing or unverifiable identities block the connection. Both IPv4 and IPv6 Headscale destinations are selectable.
+Saved node IDs and their addresses are checked against the local Headscale API before startup and every new forwarded connection. Deleting a machine or reassigning its VPN address does not silently redirect a service to a replacement machine; missing or unverifiable identities block the connection. Each machine is offered once, by its IPv4 address; a service already saved on an IPv6 address keeps it until you choose IPv4.
 
 Original source addresses are checked at gateway entry. Destination machines see the Headscale gateway as the connection source. Application authentication and TLS remain the destination service's responsibility: use its normal credentials and hostname/certificate validation. TCP forwarding does not support UDP, broadcast discovery or direct access to every private IP.
 
@@ -127,11 +131,17 @@ Keys and identity state live under `/app/data/gateway` with private permissions 
 
 The one-hour Headscale key used internally is only for the gateway's initial registration; its registered identity survives subsequent app restarts. Official Tailscale node expiration is controlled in your Tailscale account, independently of auth-key expiration.
 
+## IPv4 only
+
+**Settings → IPv6 addresses** gives up IPv6 for the whole tailnet. IPv6 stays on unless you change it. The option needs the SQLite database, and is refused while a rule, a policy test or a gateway service reaches a machine only by IPv6. The package saves `config.yaml`, the database and each machine's IPv6 address under `/app/data/ip-versions`, stops Headscale, clears the addresses and `prefixes.v6`, then checks that every IPv4 address is unchanged.
+
+Turn IPv6 on again from the same card, not in `config.yaml` with `headscale nodes backfillips`: that command gives the addresses out again in machine order, so a rule that names an IPv6 address could admit another machine. The package gives each machine its former address back and new machines an address that no rule names. A change that is interrupted or fails its checks is undone before Headscale starts again.
+
 ## Embedded DERP and STUN
 
-The embedded relay remains optional. Set `derp.server.enabled: true` in `/app/data/config.yaml`, then restart the app. Keep `verify_clients: true` so only machines registered with this Headscale can use the relay. HTTPS DERP traffic uses the app's normal public hostname; STUN uses the optional UDP port selected in Cloudron (3479 by default).
+The embedded relay remains optional. Turn it on under **Settings → Relay (DERP)**. Saving checks the configuration, keeps the previous file as `/app/data/config.yaml.previous`, restarts Headscale and restores that file if Headscale does not come back. You can also set `derp.server.enabled: true` in `/app/data/config.yaml` and restart the app; a custom DERP map is managed only there. Keep `verify_clients: true` so only machines registered with this Headscale can use the relay. HTTPS DERP traffic uses the app's normal public hostname; STUN uses the optional UDP port selected in Cloudron (3479 by default).
 
-The package advertises Cloudron's external STUN port while keeping the container listener on 3478. It backs up the configuration before replacing the automatically generated region with a runtime map, preserves other regions and regenerates that map after each restart or port change. Explicit custom DERP maps remain under your control. Disabling the Cloudron UDP port disables STUN advertisement; HTTPS relay traffic can still work. Ensure the selected UDP port is allowed by your VPS firewall.
+The package advertises Cloudron's external STUN port while keeping the container listener on 3478. It backs up the configuration before replacing the automatically generated region with a runtime map, preserves other regions and regenerates that map after each restart or port change. Explicit custom DERP maps remain under your control. Disabling the Cloudron UDP port disables STUN advertisement; HTTPS relay traffic can still work. The Settings page shows the port that Cloudron assigned when the app last started, or says that it is off and where to turn it on (**Location → Port bindings** in the app's Cloudron settings). It cannot see whether a firewall blocks the port: allow the selected UDP port in your hosting provider's firewall, and note that a domain proxied by Cloudflare does not carry it. To test both the relay and the port, run `tailscale debug derp 999` on a connected computer outside the server's network and look for “returned IPv4 STUN response”.
 
 The image smoke test enables DERP only in disposable local data, registers two SDK clients, relays packets in both directions through the packaged proxy, rejects an unknown node and checks a real STUN binding response. It repeats these checks after restart and confirms the relay's private identity persists.
 
@@ -190,6 +200,9 @@ npm ci --prefix tests/browser
 npx --prefix tests/browser playwright install --with-deps chromium
 node tests/browser/smoke.cjs headscale-cloudron-app:check
 node tests/browser/policy-smoke.cjs headscale-cloudron-app:check
+node tests/browser/transfer-smoke.cjs headscale-cloudron-app:check
+node tests/browser/derp-smoke.cjs headscale-cloudron-app:check
+node tests/browser/ip-versions-smoke.cjs headscale-cloudron-app:check
 ```
 
 The gateway's minimum Go version is declared in [`gateway/go.mod`](gateway/go.mod); the Docker builder supplies the toolchain. Browser tests require Node 24 and Chromium. Tests use disposable local data and coordination servers and do not enroll in your real networks. In a managed cloud workspace, follow its Docker/proxy/CA instructions; the image accepts an optional BuildKit CA secret named `proxy_ca` for verified build downloads without including that CA in the final image.
