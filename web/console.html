@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Separate console · Headscale</title><link rel="icon" href="/web/headscale-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/web/package-ui.css">
+  <script src="/web/config.js"></script><script src="/web/package-ui.js" defer></script><script src="/web/console.js" defer></script>
+</head><body class="pkg-shell">
+  <aside class="pkg-sidebar"></aside><main class="pkg-main">
+    <h1>Separate console</h1>
+    <p class="pkg-muted">Keep this console behind the Cloudron VPN while your devices connect without it.</p>
+    <div id="message" role="status" aria-live="polite" hidden></div>
+    <p id="loading" role="status">Loading…</p>
+
+    <div id="view-single" hidden>
+      <section class="pkg-card"><h2>Use a second Headscale app as the console</h2>
+        <p>Cloudron's <b>Require VPN</b> setting covers a whole app. With two apps, only the console is behind the VPN.</p>
+        <ol>
+          <li>Update your main Headscale to the latest version.</li>
+          <li>Install Headscale a second time from the same catalog, on its own address.</li>
+          <li>In that new app, open <b>Settings → Separate console</b>.</li>
+          <li>Enter the address of your main Headscale there, then approve the connection.</li>
+        </ol>
+      </section>
+      <section class="pkg-card"><h2>Is this the new app?</h2>
+        <p id="has-machines" class="pkg-notice" hidden>This Headscale already has machines. Open this page in the new app instead.</p>
+        <form id="start-form">
+          <label for="main-address">Address of your main Headscale</label>
+          <input id="main-address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="headscale.example.com" required maxlength="300">
+          <p class="pkg-field-help">Both apps must be on the same Cloudron. You approve the connection on the next screen.</p>
+          <div class="pkg-actions"><button id="start" class="pkg-button pkg-primary" type="submit">Use this app as its console</button></div>
+        </form>
+      </section>
+    </div>
+
+    <section id="view-approve" class="pkg-card" hidden><h2>Allow this app to manage Headscale?</h2>
+      <p>This app wants to become the console of this Headscale:</p>
+      <p><output id="approve-origin" class="pkg-command"></output></p>
+      <p>Approve only if you just started this from that address. Its users will be able to manage every device, user and access rule.</p>
+      <div class="pkg-actions"><button id="approve" class="pkg-button pkg-primary" type="button">Allow</button><a class="pkg-button" href="/web/settings.html">Cancel</a></div>
+    </section>
+
+    <section id="view-connecting" class="pkg-card" hidden><h2>Connecting the console</h2>
+      <p id="connecting-text" role="status">Connecting to your main Headscale…</p>
+      <div class="pkg-actions"><button id="connecting-retry" class="pkg-button" type="button" hidden>Start again</button></div>
+    </section>
+
+    <section id="view-waiting" class="pkg-card" hidden><h2>Finish in the new console</h2>
+      <p>The new console is connected. Open it and choose <b>Finish</b>. Until then, both consoles work.</p>
+      <div class="pkg-actions"><a id="waiting-link" class="pkg-button pkg-primary">Open the new console</a><button class="pkg-button undo" type="button">Stop the setup</button></div>
+    </section>
+
+    <section id="view-confirm" class="pkg-card" hidden><h2>The new console works</h2>
+      <p>Choose <b>Finish</b> to close the console on <b class="main-origin"></b>. That address will only serve your devices, which stay connected.</p>
+      <div class="pkg-actions"><button id="finish" class="pkg-button pkg-primary" type="button">Finish</button><button class="pkg-button undo" type="button">Stop the setup</button></div>
+    </section>
+
+    <section id="view-separated" class="pkg-card" hidden><h2>This app is the only console</h2>
+      <p>Your devices keep using <b class="main-origin"></b>.</p>
+      <h3>Require the VPN</h3>
+      <p>Connect this device to the Cloudron VPN first, or this page will stop opening. Then, in the Cloudron dashboard, open the settings of <b>this</b> app and select <b>Require VPN</b>. Leave it off for your main Headscale, or devices will not connect. Headscale cannot check this setting for you.</p>
+      <h3>Go back to one app</h3>
+      <p>The console returns to <b class="main-origin"></b>, and this app becomes an empty Headscale that you can uninstall from Cloudron.</p>
+      <div class="pkg-actions"><button class="pkg-button undo" type="button">Return to one app</button></div>
+    </section>
+  </main>
+</body></html>

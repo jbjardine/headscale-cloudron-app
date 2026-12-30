@@ -263,13 +263,16 @@
     if (url.origin !== location.origin) return null;
     var value = url.pathname.replace(/\/$/, "");
     if (["/web", "/web/index.html", "/web/users"].includes(value)) return "users";
+    if (value === "/web/console.html") return "console";
     var entry = pages.find(function (item) { return value === "/web/" + item[0] + ".html"; });
     return entry ? entry[0] : null;
   }
 
   function updateNavigation(name) {
     document.querySelectorAll(".pkg-sidebar nav a").forEach(function (link) {
-      if (route(new URL(link.href)) === name) link.setAttribute("aria-current", "page");
+      var target = route(new URL(link.href));
+      if (target === name) link.setAttribute("aria-current", "page");
+      else if (name === "console" && target === "settings") link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     });
   }

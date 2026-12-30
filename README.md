@@ -44,9 +44,16 @@ These screenshots show the packaged UI with disposable test data.
 
 Users, Devices, Connect a device, Access policy, Tailscale gateway and Settings share one navigation, layout and saved theme. Devices are grouped by user by default; search, user filtering, sorting and persistent group folding are available. Open a user to see their machines and recent active keys. Full key history is under **Advanced options** on the device connection page. Complete secrets appear only when a key is created. Settings tests the server connection without asking for a browser-side API key.
 
-For an optional dedicated Cloudron console with its own **Require VPN** setting, see the [separate console installation guide](docs/console-separee.md). The existing single-app behavior remains the default.
+### Put the console behind the Cloudron VPN
 
-> Before enabling split mode, verify that the console hostname resolves, HTTPS works, and you can reach Cloudron sign-in from an authorized network. If any check fails, stop and keep the existing setup. After the coordination app restarts in split mode, `/web/` on the coordination hostname no longer serves the console.
+Cloudron's **Require VPN** setting covers a whole app, and devices must reach Headscale without that VPN. Install this app twice to separate the two: the first app keeps serving your devices, the second one becomes the console.
+
+1. Update your main Headscale, then install Headscale a second time from the same catalog, on the same Cloudron.
+2. In the new app, open **Settings → Separate console** and enter the address of your main Headscale.
+3. Approve the connection on the main Headscale, then choose **Finish** in the new console.
+4. In the Cloudron dashboard, enable **Require VPN** on the new app only.
+
+Devices stay connected during the switch. The console on the main address closes only after you choose **Finish** in the new one, and you can return to one app from the same page. One app remains the default. See the [separate console guide](docs/console-separee.md) for access control, updates and recovery.
 
 Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode is available in the navigation. Leaving an unsaved policy draft prompts for confirmation.
 
