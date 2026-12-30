@@ -47,7 +47,7 @@ COPY web/ /app/code/ui/web/
 RUN cp /app/code/ui/web/users.html /app/code/ui/web/index.html
 RUN for f in /app/code/ui/web/*.html; do \
       if ! grep -q 'package-ui.js' "$f"; then \
-        sed -i 's#</head>#  <link rel="stylesheet" href="/web/package-ui.css">\n  <script src="/web/package-ui.js" defer></script>\n</head>#' "$f"; \
+        sed -i 's#</head>#  <link rel="stylesheet" href="/web/package-ui.css">\n  <script src="/web/language.js"></script>\n  <script src="/web/package-ui.js" defer></script>\n</head>#' "$f"; \
       fi; \
     done
 

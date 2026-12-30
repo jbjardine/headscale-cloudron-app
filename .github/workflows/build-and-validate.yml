@@ -155,6 +155,7 @@ jobs:
           node tests/browser/transfer-smoke.cjs headscale-cloudron-app:candidate
           node tests/browser/derp-smoke.cjs headscale-cloudron-app:candidate
           node tests/browser/ip-versions-smoke.cjs headscale-cloudron-app:candidate
+          node tests/browser/language-smoke.cjs headscale-cloudron-app:candidate
 
       - name: Test the separate Cloudron administration console
         env:

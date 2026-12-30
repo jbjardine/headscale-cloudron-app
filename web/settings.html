@@ -2,7 +2,7 @@
 <html lang="en"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Settings · Headscale</title><link rel="icon" href="/web/headscale-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/web/package-ui.css">
-  <script src="/web/config.js"></script><script src="/web/package-ui.js" defer></script><script src="/web/settings.js" defer></script>
+  <script src="/web/language.js"></script><script src="/web/config.js"></script><script src="/web/package-ui.js" defer></script><script src="/web/settings.js" defer></script>
 </head><body class="pkg-shell">
   <aside class="pkg-sidebar"></aside><main class="pkg-main">
     <h1>Settings</h1>
@@ -19,7 +19,8 @@
         </details>
       </section>
       <section class="pkg-card"><h2>Appearance</h2><label for="theme">Theme</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">Follow system</option></select>
-        <p class="pkg-field-help">Saved for all pages in this browser.</p>
+        <label for="language">Language</label><select id="language"></select>
+        <p class="pkg-field-help">Saved for all pages in this browser. “Automatic” follows the language of the browser.</p>
       </section>
       <section class="pkg-card"><h2>Separate console</h2>
         <p id="separate-text">Move this console to a second Headscale app, which you can put behind the Cloudron VPN. Your devices still connect without it.</p>

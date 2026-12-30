@@ -1,6 +1,6 @@
 window.HeadscalePackage.register("console", function (ui, page) {
   "use strict";
-  var $ = page.id, api = "/api/v1/package/console";
+  var t = ui.t, $ = page.id, api = "/api/v1/package/console";
   var views = ["single", "approve", "connecting", "waiting", "confirm", "separated"];
   var query = page.url.searchParams;
   var request = query.get("request") || "", dot = request.indexOf(".");
@@ -35,20 +35,20 @@ window.HeadscalePackage.register("console", function (ui, page) {
     var body = {app: query.get("app"), code: query.get("code"), state: query.get("state")};
     page.replaceUrl("/web/console.html");
     try { await post("complete", body); }
-    catch (_) { $("connecting-text").textContent = "The console is not connected.";$("connecting-retry").hidden = false;return; }
+    catch (_) { $("connecting-text").textContent = t("The console is not connected.");$("connecting-retry").hidden = false;return; }
     page.replaceUrl("/web/console.html?restarting=1");
     waitForConsole();
   }
 
   async function waitForConsole() {
     show("connecting");
-    $("connecting-text").textContent = "Connected. This app is restarting as the console…";
+    $("connecting-text").textContent = t("Connected. This app is restarting as the console…");
     for (var attempt = 0; attempt < 40; attempt++) {
       await new Promise(function (resolve) { setTimeout(resolve, 1500); });
       try { if ((await ui.api(api)).viaConsole) { window.location.replace("/web/console.html");return; } }
       catch (_) { /* The app is restarting. */ }
     }
-    $("connecting-text").textContent = "This is taking longer than expected. Reload this page in a moment.";
+    $("connecting-text").textContent = t("This is taking longer than expected. Reload this page in a moment.");
   }
 
   $("start-form").addEventListener("submit", function (event) {
@@ -61,7 +61,7 @@ window.HeadscalePackage.register("console", function (ui, page) {
   $("finish").addEventListener("click", function () { post("finish", {}, $("finish")).then(render, ignore); });
   page.root.querySelectorAll(".undo").forEach(function (button) {
     button.addEventListener("click", function () {
-      ui.formDialog(button.textContent + "?", "The console will only be available on your main Headscale address, protected by Cloudron sign-in without the VPN.",
+      ui.formDialog(t("{action}?", {action: button.textContent}), t("The console will only be available on your main Headscale address, protected by Cloudron sign-in without the VPN."),
         [], button.textContent, async function () {
           var status = await ui.api(api + "/undo", {method: "POST", body: {}});
           if (status.viaConsole) leave(status.appOrigin + "/web/console.html");else render(status);
