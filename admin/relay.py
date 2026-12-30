@@ -43,23 +43,32 @@ LOCAL_PAGE = "/web/console-connection"
 
 HTML_HEADERS = {"Content-Type": "text/html; charset=utf-8",
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}
-PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+PAGE = """<!doctype html><html lang="{}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Headscale console</title>
 <style>:root{{color-scheme:light dark}}body{{max-width:36rem;margin:12vh auto;padding:0 1.5rem;font:16px/1.55 system-ui,sans-serif}}
 h1{{font-size:1.9rem;line-height:1.15}}a,button{{display:inline-block;margin:.5rem .75rem 0 0;padding:.6rem 1rem;border:1px solid;border-radius:.4rem;
 background:none;color:inherit;font:inherit;text-decoration:none;cursor:pointer}}</style></head><body>{}</body></html>"""
-CONNECTION_PAGE = PAGE.format("""<h1>The main Headscale is not answering</h1>
+CONNECTION_PAGE = {"en": PAGE.format("en", """<h1>The main Headscale is not answering</h1>
 <p>This app shows the console of another Headscale app on the same Cloudron. That app may be restarting, stopped, or no longer linked to this one.</p>
 <p><a href="/web/">Try again</a></p>
 <h2>Disconnect this console</h2>
 <p>The console goes back to the main Headscale address, and this app becomes a separate, empty Headscale. Devices are not changed.</p>
-<form method="post"><button>Disconnect</button></form>""")
+<form method="post"><button>Disconnect</button></form>"""), "fr": PAGE.format("fr", """<h1>Le Headscale principal ne répond pas</h1>
+<p>Cette application affiche la console d’une autre application Headscale du même Cloudron. L’autre application est peut-être en cours de redémarrage, arrêtée, ou n’est plus liée à celle-ci.</p>
+<p><a href="/web/">Réessayer</a></p>
+<h2>Déconnecter cette console</h2>
+<p>La console revient à l’adresse du Headscale principal et cette application devient un Headscale distinct et vide. Les appareils ne changent pas.</p>
+<form method="post"><button>Déconnecter</button></form>""")}
 RESTARTING = """<p>This app is restarting as a separate Headscale. You can uninstall it from Cloudron, or open it again in a few seconds.</p>
 <p><a href="/web/">Open this app</a></p>"""
-DISCONNECTED_PAGE = PAGE.format("""<h1>Console disconnected</h1>
-<p>The console is available again on your main Headscale address.</p>""" + RESTARTING)
-DISCONNECTED_ALONE_PAGE = PAGE.format("""<h1>Console disconnected</h1>
-<p>The main Headscale did not answer, so its own console may still be closed. To reopen it, open that app's terminal in Cloudron and run <code>rm /app/data/admin-split.json</code>.</p>""" + RESTARTING)
+RESTARTING_FR = """<p>Cette application redémarre en tant que Headscale distinct. Vous pouvez la désinstaller depuis Cloudron, ou la rouvrir dans quelques secondes.</p>
+<p><a href="/web/">Ouvrir cette application</a></p>"""
+DISCONNECTED_PAGE = {"en": PAGE.format("en", """<h1>Console disconnected</h1>
+<p>The console is available again on your main Headscale address.</p>""" + RESTARTING), "fr": PAGE.format("fr", """<h1>Console déconnectée</h1>
+<p>La console est de nouveau disponible à l’adresse de votre Headscale principal.</p>""" + RESTARTING_FR)}
+DISCONNECTED_ALONE_PAGE = {"en": PAGE.format("en", """<h1>Console disconnected</h1>
+<p>The main Headscale did not answer, so its own console may still be closed. To reopen it, open that app's terminal in Cloudron and run <code>rm /app/data/admin-split.json</code>.</p>""" + RESTARTING), "fr": PAGE.format("fr", """<h1>Console déconnectée</h1>
+<p>Le Headscale principal n’a pas répondu : sa propre console est peut-être encore fermée. Pour la rouvrir, ouvrez le terminal de cette autre application dans Cloudron et exécutez <code>rm /app/data/admin-split.json</code>.</p>""" + RESTARTING_FR)}
 
 
 def origin(value):
@@ -406,6 +415,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             connection.close()
 
     def connection_page(self, request_origin):
+        # These pages work without the console files, so without its language choice.
+        language = "fr" if (self.headers.get("Accept-Language") or "").lower().startswith("fr") else "en"
         if self.command == "POST":
             # Browsers always send Origin with a form post.
             if not request_origin:
@@ -418,9 +429,9 @@ class RelayHandler(BaseHTTPRequestHandler):
             for path in (ADMIN_CONFIG, SECRET_FILE):
                 if os.path.lexists(path):
                     os.unlink(path)
-            self.reply(200, DISCONNECTED_PAGE if released else DISCONNECTED_ALONE_PAGE, HTML_HEADERS)
+            self.reply(200, (DISCONNECTED_PAGE if released else DISCONNECTED_ALONE_PAGE)[language], HTML_HEADERS)
         elif self.command in ("GET", "HEAD"):
-            self.reply(200, CONNECTION_PAGE, HTML_HEADERS)
+            self.reply(200, CONNECTION_PAGE[language], HTML_HEADERS)
         else:
             self.reply(405, "Method not allowed")
 

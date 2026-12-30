@@ -73,9 +73,11 @@ node scripts/render_banners.cjs
 
 ## Administration UI
 
+The console is available in English and French. It follows the language of the browser; pick another one in the navigation or in Settings. The choice is kept in this browser and does not affect other people. Cloudron does not document a way to pass its own language to apps, so it is not used. To add a language, copy `web/lang/fr.json`, translate it and add its name in `web/language.js`; `tests/test_translations.py` lists missing texts.
+
 Users, Devices, Connect a device, Access policy, Tailscale gateway and Settings share one navigation, layout and saved theme. Devices are grouped by user by default; search, user filtering, sorting and persistent group folding are available. Open a user to see their machines and recent active keys. Full key history is under **Advanced options** on the device connection page. Complete secrets appear only when a key is created. Settings tests the server connection without asking for a browser-side API key.
 
-Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode is available in the navigation. Leaving the access policy or gateway page with unsaved changes prompts for confirmation.
+Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode and the language are available in the navigation. Leaving the access policy or gateway page with unsaved changes prompts for confirmation.
 
 Open **Access policy** to manage local groups, grants, ACLs and Tailscale SSH rules. Choose who can connect, which devices they can reach and the service or system account to allow. A machine can be the source or the destination of a rule: picking it covers its IPv4 and IPv6 addresses, and an option adds the reverse rule. Rules for a user, a group or a tag already cover both IP versions. A rule for a machine stores its addresses, so review it when that machine is deleted or changes user. Policy selectors and legacy ACL creation are available under **Advanced options**. Review the draft before applying it. Give a rule a name to see it in the list instead of its number. The name is saved with the rule in the policy file, as a `#name` field that Headscale ignores. The editor uses the active policy file and keeps an exact copy of the previous version for restoration. Applying or restoring a policy briefly restarts Headscale. The preview also shows formatting and comment changes from saving the file as JSON. If you are switching from the default allow-all policy to explicit rules, include the management flows you rely on.
 
@@ -240,6 +242,7 @@ node tests/browser/policy-smoke.cjs headscale-cloudron-app:check
 node tests/browser/transfer-smoke.cjs headscale-cloudron-app:check
 node tests/browser/derp-smoke.cjs headscale-cloudron-app:check
 node tests/browser/ip-versions-smoke.cjs headscale-cloudron-app:check
+node tests/browser/language-smoke.cjs headscale-cloudron-app:check
 docker build -t headscale-cloudron-console:check admin
 export NODE_PATH="$PWD/tests/browser/node_modules"
 COORD_IMAGE=headscale-cloudron-app:check ADMIN_IMAGE=headscale-cloudron-console:check RUN_BROWSER=1 python3 tests/smoke_admin_split.py

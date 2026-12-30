@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 - 2026-12-30
+
+- Use the console in French: pages, confirmations, errors and the separate console. It follows the language of the browser; choose another one in the menu or in Settings, for this browser only. Rare technical errors from Headscale stay in English.
+
 ## 1.1.0 - 2026-12-30
 
 - Name your access rules: a grant, ACL or SSH rule can show a name such as “Proxmox access” instead of its number. The name stays with the rule when others are added or removed, and when the policy is saved or restored. It does not change what the rule allows.

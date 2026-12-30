@@ -24,6 +24,14 @@
 			try_files admin-split.json
 		}
 	}
+	@consoleMovedFrench {
+		header Accept-Language fr*
+		path / /web* /api*
+		file {
+			root /app/data
+			try_files admin-split.json
+		}
+	}
 
 	# Keep this route block: outside it, Caddy sorts the handlers below ahead of
 	# these refusals.
@@ -33,6 +41,7 @@
 		respond @consoleOtherPath 404
 		respond @consoleParentPath 404
 		header @consoleMoved Content-Type "text/html; charset=utf-8"
+		respond @consoleMovedFrench `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Headscale</title><body style="font:16px/1.5 system-ui;max-width:34rem;margin:15vh auto;padding:0 1.5rem"><h1>La console a changé d’adresse</h1><p>Cette adresse ne sert plus que les appareils. Ouvrez l’application de la console Headscale depuis votre tableau de bord Cloudron.</p></body></html>` 404
 		respond @consoleMoved `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Headscale</title><body style="font:16px/1.5 system-ui;max-width:34rem;margin:15vh auto;padding:0 1.5rem"><h1>The console has moved</h1><p>This address now only serves devices. Open the Headscale console app from your Cloudron dashboard.</p></body></html>` 404
 
 		redir / /web/ 302

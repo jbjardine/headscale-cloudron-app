@@ -132,6 +132,7 @@ def main():
         browser("pair")
         assert request(main_app, "/web/")[0] == 404 and request(main_app, "/api/v1/user")[0] == 404
         assert b"moved" in request(main_app, "/web/")[1]
+        assert b"La console" in request(main_app, "/web/", headers={"Accept-Language": "fr-FR,fr;q=0.9"})[1]
         assert request(main_app, "/key?v=148")[0] == 200
         assert server_process(main_app) == before, "Pairing interrupted device coordination"
         assert not server_process(console), "The console app still runs its own Headscale"

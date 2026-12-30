@@ -2,15 +2,16 @@
   "use strict";
   if (window.HeadscalePackage) return;
 
+  var language = window.HeadscaleLanguage, t = language.t;
   var activeView, pendingNavigation, reversingHistory, packageInfoRequest, lastControl, messageSettled;
   var pageFactories = new Map(), loadedScripts = new Map(), savedScroll = new Map();
   var pages = [
-    ["users", "Users", [["circle", {cx:9, cy:8, r:3}], ["path", {d:"M3 21v-2a7 7 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M21 21v-2a6 6 0 0 0-3-5"}]]],
-    ["devices", "Devices", [["rect", {x:3, y:4, width:18, height:13, rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
-    ["keys", "Connect a device", [["path", {d:"M10 15H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M5 19h8m-4-4v4m9-7v8m-4-4h8"}]]],
-    ["policy", "Access policy", [["path", {d:"M12 22c5-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 3 8 8 10Z M9 12l2 2 4-4"}]]],
-    ["gateway", "Tailscale gateway", [["path", {d:"M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"}]]],
-    ["settings", "Settings", [["path", {d:"M4 7h16M4 17h16"}], ["circle", {cx:9, cy:7, r:3}], ["circle", {cx:15, cy:17, r:3}]]]
+    ["users", function () { return t("Users"); }, [["circle", {cx:9, cy:8, r:3}], ["path", {d:"M3 21v-2a7 7 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M21 21v-2a6 6 0 0 0-3-5"}]]],
+    ["devices", function () { return t("Devices"); }, [["rect", {x:3, y:4, width:18, height:13, rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
+    ["keys", function () { return t("Connect a device"); }, [["path", {d:"M10 15H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M5 19h8m-4-4v4m9-7v8m-4-4h8"}]]],
+    ["policy", function () { return t("Access policy"); }, [["path", {d:"M12 22c5-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 3 8 8 10Z M9 12l2 2 4-4"}]]],
+    ["gateway", function () { return t("Tailscale gateway"); }, [["path", {d:"M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"}]]],
+    ["settings", function () { return t("Settings"); }, [["path", {d:"M4 7h16M4 17h16"}], ["circle", {cx:9, cy:7, r:3}], ["circle", {cx:15, cy:17, r:3}]]]
   ];
   var nativeFetch = window.fetch.bind(window);
   window.fetch = async function (input, options) {
@@ -42,9 +43,9 @@
     var data;
     try { data = await response.json(); } catch (_) { data = {}; }
     if (response.redirected && new URL(response.url).pathname.startsWith("/login")) {
-      throw new Error("The session expired. Reload the page to sign in again.");
+      throw new Error(t("The session expired. Reload the page to sign in again."));
     }
-    if (!response.ok) { var failure = new Error(data.message || "Request failed (HTTP " + response.status + ")");failure.status = response.status;throw failure; }
+    if (!response.ok) { var failure = new Error(data.message ? language.message(data.message) : t("Request failed (HTTP {status})", {status: response.status}));failure.status = response.status;failure.source = data.message;throw failure; }
     return data;
   }
 
@@ -59,13 +60,13 @@
   function coordinationOrigin() {
     return packageInfo().then(function (info) {
       var value = info.coordinationOrigin;
-      if (typeof value !== "string") throw new Error("Headscale server address is unavailable.");
+      if (typeof value !== "string") throw new Error(t("Headscale server address is unavailable."));
       var url;
-      try { url = new URL(value); } catch (_) { throw new Error("Headscale server address is unavailable."); }
+      try { url = new URL(value); } catch (_) { throw new Error(t("Headscale server address is unavailable.")); }
       if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
           url.pathname !== "/" || url.search || url.hash ||
           (info.consoleSeparated && url.origin === window.location.origin)) {
-        throw new Error("Headscale server address is unavailable.");
+        throw new Error(t("Headscale server address is unavailable."));
       }
       return url.origin;
     });
@@ -88,14 +89,14 @@
   }
 
   function userName(user) {
-    return user.displayName || user.name || user.email || "User " + user.id;
+    return user.displayName || user.name || user.email || t("User {id}", {id: user.id});
   }
 
   // Finds the ID in a pasted command, registration page address or bare code.
   function registrationCode(text) {
-    if (/\bauth\s+approve\b/.test(text)) throw new Error("This command approves an SSH connection, not a new device. Run it on the Headscale server.");
+    if (/\bauth\s+approve\b/.test(text)) throw new Error(t("This command approves an SSH connection, not a new device. Run it on the Headscale server."));
     var match = /hskey-authreq-[\w-]{24}(?![\w-])/.exec(text);
-    if (!match) throw new Error("No complete registration code found. Paste the whole command shown by Headscale; the code in it starts with hskey-authreq-.");
+    if (!match) throw new Error(t("No complete registration code found. Paste the whole command shown by Headscale; the code in it starts with hskey-authreq-."));
     return match[0];
   }
 
@@ -106,9 +107,9 @@
     copyLabels.set(button, label);
     try {
       await navigator.clipboard.writeText(text);
-      button.textContent = "Copied";
+      button.textContent = t("Copied");
     } catch (_) {
-      button.textContent = "Select and copy the text";
+      button.textContent = t("Select and copy the text");
     }
     window.clearTimeout(label.timer);
     label.timer = window.setTimeout(function () { button.textContent = label.text;copyLabels.delete(button); }, 2000);
@@ -124,11 +125,11 @@
     var dialog = element("dialog", "pkg-dialog");
     dialog.id = "pkg-created-key";
     dialog.setAttribute("aria-labelledby", "pkg-key-title");
-    var heading = element("h2", "", "Key created");
+    var heading = element("h2", "", t("Key created"));
     heading.id = "pkg-key-title";
     dialog.appendChild(heading);
-    dialog.appendChild(element("p", "pkg-muted", "Displayed once. Copy before closing."));
-    var label = element("label", "pkg-label", "Your enrollment key");
+    dialog.appendChild(element("p", "pkg-muted", t("Displayed once. Copy before closing.")));
+    var label = element("label", "pkg-label", t("Your enrollment key"));
     label.htmlFor = "pkg-key-value";
     dialog.appendChild(label);
     var secret = element("input", "pkg-secret");
@@ -139,27 +140,27 @@
     secret.value = key.key;
     dialog.appendChild(secret);
     var actions = element("div", "pkg-actions");
-    var copyButton = element("button", "pkg-button pkg-primary", "Copy key");
+    var copyButton = element("button", "pkg-button pkg-primary", t("Copy key"));
     copyButton.type = "button";
     copyButton.addEventListener("click", function () { copy(secret.value, copyButton); });
     actions.appendChild(copyButton);
-    var reveal = element("button", "pkg-button", "Show key");
+    var reveal = element("button", "pkg-button", t("Show key"));
     reveal.type = "button";
     reveal.setAttribute("aria-controls", secret.id);
     reveal.setAttribute("aria-pressed", "false");
     reveal.addEventListener("click", function () {
       var hidden = secret.type === "password";
       secret.type = hidden ? "text" : "password";
-      reveal.textContent = hidden ? "Hide key" : "Show key";
+      reveal.textContent = hidden ? t("Hide key") : t("Show key");
       reveal.setAttribute("aria-pressed", String(hidden));
     });
     actions.appendChild(reveal);
     dialog.appendChild(actions);
     var origin = null;
-    dialog.appendChild(element("h3", "", "Connection command"));
-    var command = element("pre", "pkg-command", "Loading server address…");
+    dialog.appendChild(element("h3", "", t("Connection command")));
+    var command = element("pre", "pkg-command", t("Loading server address…"));
     dialog.appendChild(command);
-    var commandCopy = element("button", "pkg-button", "Copy connection command (includes key)");
+    var commandCopy = element("button", "pkg-button", t("Copy connection command (includes key)"));
     commandCopy.type = "button";
     commandCopy.disabled = true;
     commandCopy.addEventListener("click", function () {
@@ -169,14 +170,14 @@
     coordinationOrigin().then(function (value) {
       if (!dialog.isConnected) return;
       origin = value;
-      command.textContent = "tailscale up --login-server=" + shellQuote(origin) + " --auth-key='<your enrollment key>'";
+      command.textContent = "tailscale up --login-server=" + shellQuote(origin) + " --auth-key=" + shellQuote(t("<your enrollment key>"));
       commandCopy.disabled = false;
     }).catch(function () {
-      if (dialog.isConnected) command.textContent = "Server address unavailable. Reload before copying a connection command.";
+      if (dialog.isConnected) command.textContent = t("Server address unavailable. Reload before copying a connection command.");
     });
-    dialog.appendChild(element("p", "pkg-note", "Key expiry does not disconnect registered machines."));
+    dialog.appendChild(element("p", "pkg-note", t("Key expiry does not disconnect registered machines.")));
     var footer = element("div", "pkg-actions pkg-dialog-footer");
-    var close = element("button", "pkg-button", "Close");
+    var close = element("button", "pkg-button", t("Close"));
     close.type = "button";
     close.addEventListener("click", function () { dialog.close(); });
     footer.appendChild(close);
@@ -189,7 +190,7 @@
 
   function date(value, fallback) {
     var parsed = value && new Date(value);
-    return parsed && !isNaN(parsed.getTime()) ? parsed.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}) : (fallback || "—");
+    return parsed && !isNaN(parsed.getTime()) ? parsed.toLocaleString(language.locale, {dateStyle: "medium", timeStyle: "short"}) : (fallback || "—");
   }
 
   function keyState(key) {
@@ -197,22 +198,25 @@
     return key.used && !key.reusable ? "Used" : "Active";
   }
 
+  // The state itself stays in English: the pages compare it.
+  function stateName(state) { return {Active: t("Active"), Expired: t("Expired"), Used: t("Used")}[state]; }
+
   function keyTable(keys, onExpire) {
     var wrap = element("div", "pkg-table-wrap");
     var table = element("table", "pkg-table");
-    var labels = ["Key", "Registration type", "Enrollment expiry", "Status", "Action"];
+    var labels = [t("Key"), t("Registration type"), t("Enrollment expiry"), t("Status"), t("Action")];
     var head = element("thead"), header = element("tr"), body = element("tbody");
     labels.forEach(function (text) { var th = element("th", "", text);th.scope = "col";header.appendChild(th); });
     head.appendChild(header);table.appendChild(head);
     keys.slice().reverse().forEach(function (key) {
       var state = keyState(key), row = element("tr");
-      var cells = [element("td", "pkg-key-id", "#" + key.id), element("td", "", key.reusable ? "Reusable" : "One registration"),
-        element("td", "", key.expiration ? date(key.expiration) : "No expiry"), element("td"), element("td")];
-      if (key.ephemeral) cells[1].appendChild(element("span", "pkg-badge", "Temporary machines"));
-      cells[3].appendChild(element("span", "pkg-badge" + (state === "Active" ? " pkg-badge-active" : ""), state));
+      var cells = [element("td", "pkg-key-id", "#" + key.id), element("td", "", key.reusable ? t("Reusable") : t("One registration")),
+        element("td", "", key.expiration ? date(key.expiration) : t("No expiry")), element("td"), element("td")];
+      if (key.ephemeral) cells[1].appendChild(element("span", "pkg-badge", t("Temporary machines")));
+      cells[3].appendChild(element("span", "pkg-badge" + (state === "Active" ? " pkg-badge-active" : ""), stateName(state)));
       if (state === "Active" && onExpire) {
-        var button = element("button", "pkg-button pkg-small-button", "Expire");button.type = "button";
-        button.setAttribute("aria-label", "Expire enrollment key " + key.id);
+        var button = element("button", "pkg-button pkg-small-button", t("Expire"));button.type = "button";
+        button.setAttribute("aria-label", t("Expire enrollment key {id}", {id: key.id}));
         button.addEventListener("click", async function () {
           button.disabled = true;
           try { await onExpire(key); } finally { if (button.isConnected) button.disabled = false; }
@@ -245,7 +249,7 @@
     var error = element("p", "pkg-notice pkg-error");error.hidden = true;error.setAttribute("role", "alert");form.appendChild(error);
     var pending = element("p", "pkg-note");pending.hidden = true;pending.tabIndex = -1;pending.setAttribute("role", "status");form.appendChild(pending);
     var actions = element("div", "pkg-actions pkg-dialog-footer");
-    var cancel = element("button", "pkg-button", "Cancel");cancel.type = "button";cancel.addEventListener("click", function () { dialog.close(); });
+    var cancel = element("button", "pkg-button", t("Cancel"));cancel.type = "button";cancel.addEventListener("click", function () { dialog.close(); });
     var submit = element("button", "pkg-button " + (dangerous ? "pkg-danger" : "pkg-primary"), action);submit.type = "submit";
     actions.append(cancel, submit);form.appendChild(actions);dialog.appendChild(form);document.body.appendChild(dialog);
     dialog.addEventListener("close", function () { dialog.remove(); }, {once: true});
@@ -254,7 +258,7 @@
       running = value;submit.disabled = value;cancel.disabled = value;form.setAttribute("aria-busy", String(value));
       // Browsers let a second Escape through a cancelled first one, except with closedby.
       if (value) dialog.setAttribute("closedby", "none"); else dialog.removeAttribute("closedby");
-      pending.hidden = !value;pending.textContent = value ? pendingText || "Working…" : "";
+      pending.hidden = !value;pending.textContent = value ? pendingText || t("Working…") : "";
     }
     dialog.addEventListener("cancel", function (event) { if (running) event.preventDefault(); });
     form.addEventListener("submit", async function (event) {
@@ -266,7 +270,7 @@
       } catch (failure) {
         busy(false);
         if (dialog.open) { error.textContent = failure.message;error.hidden = false;submit.focus({preventScroll: true});error.scrollIntoView({block: "nearest"}); }
-        else if (failure.name !== "AbortError") message("“" + title + "” failed: " + failure.message, true);
+        else if (failure.name !== "AbortError") message(t("“{action}” failed: {reason}", {action: title, reason: failure.message}), true);
       }
     });
     dialog.showModal();(Object.values(inputs)[0] || cancel).focus();return dialog;
@@ -277,7 +281,7 @@
     var note = main.querySelector("#message");
     if (!note) return;
     var wrap = element("div", "pkg-message"), dismiss = element("button", "pkg-message-dismiss", "×");
-    dismiss.type = "button";dismiss.setAttribute("aria-label", "Dismiss message");note.tabIndex = -1;
+    dismiss.type = "button";dismiss.setAttribute("aria-label", t("Dismiss message"));note.tabIndex = -1;
     note.before(wrap);wrap.append(note, dismiss);
     dismiss.addEventListener("click", function (event) {
       note.textContent = "";note.hidden = true;
@@ -399,6 +403,8 @@
     return entry ? entry[0] : null;
   }
 
+  function pageTitle(text) { return text.split(" · ").map(function (part) { return t(part); }).join(" · "); }
+
   function updateNavigation(name) {
     document.querySelectorAll(".pkg-sidebar nav a").forEach(function (link) {
       var target = route(new URL(link.href));
@@ -466,6 +472,7 @@
   }
 
   function prepare(main, url, position) {
+    language.page(main);
     decorate(main);
     return {main: main, url: url, name: route(url), position: position, controller: new AbortController()};
   }
@@ -509,7 +516,7 @@
         return;
       }
       if (!fromHistory) { savedScroll.delete(position);history.pushState({headscalePosition: position}, "", url); }
-      document.title = doc.title;
+      document.title = pageTitle(doc.title);
       activate(view);
       var anchor = url.hash && document.getElementById(url.hash.slice(1));
       if (anchor) anchor.scrollIntoView();else window.scrollTo(0, fromHistory ? savedScroll.get(position) || 0 : 0);
@@ -524,12 +531,27 @@
   }
 
   function mayLeave() {
-    return !activeView.isDirty || !activeView.isDirty() || window.confirm("Leave this page and discard your unsaved changes?");
+    return !activeView.isDirty || !activeView.isDirty() || window.confirm(t("Leave this page and discard your unsaved changes?"));
   }
 
   function restoreHistory(position) {
     if (Number.isInteger(position) && position !== activeView.position) { reversingHistory = true;history.go(activeView.position - position); }
     else history.pushState({headscalePosition: activeView.position}, "", activeView.url);
+  }
+
+  function chooseLanguage(value) {
+    if (!mayLeave()) return false;
+    activeView.isDirty = null;
+    language.choose(value);window.location.reload();return true;
+  }
+
+  // Each language is written in its own name, so it can be found from any other.
+  function languageSelect(select) {
+    select.append(new Option(t("Automatic"), "auto"));
+    Object.keys(language.names).forEach(function (code) { var option = new Option(language.names[code], code);option.lang = code;select.append(option); });
+    select.value = language.choice;
+    select.addEventListener("change", function () { if (!chooseLanguage(select.value)) select.value = language.choice; });
+    return select;
   }
 
   function navigation() {
@@ -540,26 +562,30 @@
     var mark = element("span", "pkg-mark");
     mark.appendChild(icon([["circle", {cx:6,cy:6,r:2}], ["circle", {cx:18,cy:6,r:2}], ["circle", {cx:12,cy:18,r:2}], ["path", {d:"M8 6h8m-9 2 4 8m6-8-4 8"}]]));
     brand.append(mark, document.createTextNode("Headscale"));
-    var nav = element("nav");nav.setAttribute("aria-label", "Main navigation");
+    var nav = element("nav");nav.setAttribute("aria-label", t("Main navigation"));
     pages.forEach(function (entry) {
       var link = element("a");link.href = "/web/" + entry[0] + ".html";
-      link.append(icon(entry[2]), element("span", "", entry[1]));nav.appendChild(link);
+      link.append(icon(entry[2]), element("span", "", entry[1]()));nav.appendChild(link);
     });
-    var modes = element("fieldset", "pkg-theme");modes.setAttribute("aria-label", "Color mode");
-    [["light", "Light", [["circle", {cx:12,cy:12,r:4}], ["path", {d:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"}]]],
-     ["system", "System", [["rect", {x:3,y:4,width:18,height:13,rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
-     ["dark", "Dark", [["path", {d:"M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"}]]]].forEach(function (entry) {
+    var modes = element("fieldset", "pkg-theme");modes.setAttribute("aria-label", t("Color mode"));
+    [["light", t("Light"), [["circle", {cx:12,cy:12,r:4}], ["path", {d:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"}]]],
+     ["system", t("System"), [["rect", {x:3,y:4,width:18,height:13,rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
+     ["dark", t("Dark"), [["path", {d:"M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"}]]]].forEach(function (entry) {
       var label = element("label"), input = element("input"), badge = element("span");
       label.title = entry[1];input.type = "radio";input.name = "headscale-color-mode";input.value = entry[0];input.setAttribute("aria-label", entry[1]);
       input.addEventListener("change", function () { theme(input.value); });badge.appendChild(icon(entry[2]));label.append(input, badge);modes.appendChild(label);
     });
-    sidebar.replaceChildren(brand, nav, modes);
-    var skip = element("a", "pkg-skip-link", "Skip to content");skip.href = "#main-content";document.body.prepend(skip);
+    var languages = element("label", "pkg-language"), choices = languageSelect(element("select"));
+    languages.title = t("Language");choices.setAttribute("aria-label", "Language" + (language.code === "en" ? "" : " · " + t("Language")));
+    languages.append(icon([["circle", {cx:12,cy:12,r:9}], ["path", {d:"M3 12h18M12 3c5 5.5 5 12.5 0 18-5-5.5-5-12.5 0-18Z"}]]), choices);
+    var preferences = element("div", "pkg-preferences");preferences.append(modes, languages);
+    sidebar.replaceChildren(brand, nav, preferences);document.title = pageTitle(document.title);
+    var skip = element("a", "pkg-skip-link", t("Skip to content"));skip.href = "#main-content";document.body.prepend(skip);
     var column = element("div", "pkg-page"), footer = element("footer", "pkg-footer");
-    var versions = element("div", "pkg-footer-inner");footer.setAttribute("aria-label", "Versions");footer.appendChild(versions);
+    var versions = element("div", "pkg-footer-inner");footer.setAttribute("aria-label", t("Versions"));footer.appendChild(versions);
     main.before(column);column.append(main, footer);
     packageInfo().then(function (info) {
-      [["Package", info.version], ["Headscale", info.headscaleVersion], ["Upstream UI", info.upstreamUiVersion]].forEach(function (entry) {
+      [[t("Package"), info.version], ["Headscale", info.headscaleVersion], [t("Upstream UI"), info.upstreamUiVersion]].forEach(function (entry) {
         if (!entry[1]) return;
         var item = element("span");item.append(document.createTextNode(entry[0] + " "), element("b", "", entry[1]));versions.appendChild(item);
       });
@@ -602,6 +628,6 @@
   window.HeadscalePackage = { api: api, element: element, userName: userName, ruleName: ruleName, RULE_NAME: RULE_NAME, RULE_NAME_LENGTH: RULE_NAME_LENGTH, registrationCode: registrationCode, copy: copy, showCreatedKey: showCreatedKey,
     date: date, keyState: keyState, keyTable: keyTable, message: message, formDialog: formDialog,
     stored: stored, remember: remember, theme: theme, register: register, packageInfo: packageInfo,
-    coordinationOrigin: coordinationOrigin };
-  navigation();
+    coordinationOrigin: coordinationOrigin, t: t, n: language.n, phrase: language.phrase, serverText: language.message, stateName: stateName, languageSelect: languageSelect };
+  language.ready.then(navigation).finally(function () { document.documentElement.classList.remove("pkg-translating"); });
 })();

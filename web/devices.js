@@ -1,27 +1,28 @@
 window.HeadscalePackage.register("devices", function (ui, page) {
   "use strict";
-  var $ = page.id;
+  var $ = page.id, t = ui.t;
   var nodes = [], users = [], savedIpv6 = new Map(), expanded = new Set(), loading = 0, loaded = false, stale = false;
-  var outdated = "The list could not be refreshed and may be out of date.";
+  var outdated = t("The list could not be refreshed and may be out of date.");
   var grouped = ui.stored("headscale-package-group-devices", "true") !== "false", collapsed;
   try { collapsed = new Set(JSON.parse(ui.stored("headscale-package-collapsed-users", "[]"))); } catch (_) { collapsed = new Set(); }
   function userId(node) { return nodeTags(node).length ? "tagged" : String((node.user || {}).id || "none"); }
   function userName(node) {
-    if (nodeTags(node).length) return "Tagged machines";
-    if (!node.user || !node.user.id) return "Unassigned machines";
+    if (nodeTags(node).length) return t("Tagged machines");
+    if (!node.user || !node.user.id) return t("Unassigned machines");
     var current = users.find(function (user) { return String(user.id) === String(node.user.id); });
     return ui.userName(current || node.user);
   }
   function manualUser(user) { return user.provider !== "oidc" && Boolean(user.name); }
-  function nodeName(node) { return node.givenName || node.name || "Machine " + node.id; }
+  function nodeName(node) { return node.givenName || node.name || t("Machine {id}", {id: node.id}); }
   function nodeTags(node) { return Array.from(new Set([].concat(node.tags || [], node.forcedTags || [], node.validTags || []))); }
+  function sentenceList(items) { return items.length > 1 ? t("{list} and {last}", {list: items.slice(0, -1).join(", "), last: items[items.length - 1]}) : String(items[0]); }
   function fact(list, label, value) { list.append(ui.element("dt", "", label), ui.element("dd", "", value)); }
   function action(parent, label, handler, dangerous) { var button = ui.element("button", "pkg-button" + (dangerous ? " pkg-danger" : ""), label);button.type = "button";button.addEventListener("click", handler);parent.appendChild(button); }
   // Headscale ties a machine to its user at registration. Changing user means
   // joining again: the same machine key then owns a second entry.
   function ownedBy(node, id) { return !nodeTags(node).length && String((node.user || {}).id) === String(id); }
   function sameMachine(a, b) { return Boolean(a.machineKey) && a.machineKey === b.machineKey; }
-  function addresses(node) { return (node.ipAddresses || []).join(", ") || "none"; }
+  function addresses(node) { return (node.ipAddresses || []).join(", ") || t("none"); }
   // Which of two entries of one machine is in use? Only the live connection tells:
   // a machine that goes back to a former user takes that older entry again, and
   // "last seen" can be later on the entry it left.
@@ -87,20 +88,33 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       var labels = (Array.isArray(value) ? value : value == null ? [] : [value]).map(function (item) {
         if (typeof item !== "string") return JSON.stringify(item);
         var target = splitTarget(item.trim(), split), machine = nodes.find(function (node) { return matchLevel(target.host, node, false, []) === 2; });
-        return (machine ? nodeName(machine) : target.host) + (target.ports ? " port " + target.ports : "");
+        var label = machine ? nodeName(machine) : target.host;
+        return target.ports ? t("{target} port {ports}", {target: label, ports: target.ports}) : label;
       });
       labels = Array.from(new Set(labels));
-      return labels.length > 3 ? labels.slice(0, 3).join(", ") + " and " + (labels.length - 3) + " more" : labels.join(", ");
+      return labels.length > 3 ? ui.n(labels.length - 3, "{list} and {count} more", "{list} and {count} more", {list: labels.slice(0, 3).join(", ")}) : labels.join(", ");
     }
     if (!rule || typeof rule !== "object" || Array.isArray(rule)) return "";
-    if (rule.target) return side(rule.attr) + " for " + side(rule.target);
+    if (rule.target) return t("{attributes} for {targets}", {attributes: side(rule.attr), targets: side(rule.target)});
     if (!rule.src || !rule.dst) return "";
-    return side(rule.src) + " → " + side(rule.dst, ports) + (rule.ip ? ", " + side(rule.ip) : rule.users ? ", as " + side(rule.users) : "");
+    var path = side(rule.src) + " → " + side(rule.dst, ports);
+    return rule.ip ? path + ", " + side(rule.ip) : rule.users ? t("{path}, as {users}", {path: path, users: side(rule.users)}) : path;
+  }
+  // A rule goes by its name, or else by its place in the policy: "Grants 1, 2 and 3".
+  function ruleLabel(section, name, numbers) {
+    var count = numbers.length, values = {section: section, name: name, numbers: sentenceList(numbers)};
+    if (section === "acls") return name ? t("ACL “{name}”", values) : ui.n(count, "ACL {numbers}", "ACLs {numbers}", values);
+    if (section === "grants") return name ? t("Grant “{name}”", values) : ui.n(count, "Grant {numbers}", "Grants {numbers}", values);
+    if (section === "ssh") return name ? t("SSH rule “{name}”", values) : ui.n(count, "SSH rule {numbers}", "SSH rules {numbers}", values);
+    if (section === "nodeAttrs") return name ? t("Node attribute “{name}”", values) : ui.n(count, "Node attribute {numbers}", "Node attributes {numbers}", values);
+    if (section === "tests") return name ? t("Policy test “{name}”", values) : ui.n(count, "Policy test {numbers}", "Policy tests {numbers}", values);
+    if (section === "sshTests") return name ? t("SSH test “{name}”", values) : ui.n(count, "SSH test {numbers}", "SSH tests {numbers}", values);
+    return name ? t("{section} “{name}”", values) : ui.n(count, "{section} {numbers}", "{section}s {numbers}", values);
   }
   // Rules and services that use the addresses of an entry. Nothing here is rewritten.
   // "removable" repeats the rules that the server can clean when the machine goes.
   async function references(node) {
-    var result = {rules: [], removable: [], ranges: [], services: [], unchecked: []}, ends = {acls: ["src", "dst"], grants: ["src", "dst"], nodeAttrs: ["target"]}, found = [], labels = {acls: "ACL", grants: "Grant", ssh: "SSH rule", nodeAttrs: "Node attribute", tests: "Policy test", sshTests: "SSH test"};
+    var result = {rules: [], removable: [], ranges: [], services: [], unchecked: []}, ends = {acls: ["src", "dst"], grants: ["src", "dst"], nodeAttrs: ["target"]}, found = [];
     var replies = await Promise.allSettled([ui.api("/api/v1/package/policy"), ui.api("/api/v1/package/gateway")]);
     if (replies[0].status === "fulfilled") {
       savedIpv6 = new Map((replies[0].value.savedIpv6 || []).map(function (item) { return [item.id + " " + item.machineKey, item.ipv6]; }));
@@ -109,25 +123,24 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       var aliases = Object.keys(hosts).filter(function (name) { return usage(hosts[name], node, [], false) === 2; });
       Object.keys(policy).forEach(function (section) {
         var value = policy[section], ports = section === "acls" ? function (field) { return field === "dst"; } : section === "tests" ? function (field) { return field === "accept" || field === "deny"; } : false;
-        if (section === "hosts") Object.keys(hosts).forEach(function (name) { add(usage(hosts[name], node, [], false), "Host alias " + name, true); });
+        if (section === "hosts") Object.keys(hosts).forEach(function (name) { add(usage(hosts[name], node, [], false), t("Host alias {name}", {name: name}), true); });
         else if (Array.isArray(value)) value.forEach(function (rule, index) {
           // Rules kept apart for IPv4 and IPv6 read the same: name them on one line.
-          var text = ruleText(rule, section === "acls"), level = usage(rule, node, aliases, ports), label = labels[section] || section;if (!level) return;
+          var text = ruleText(rule, section === "acls"), level = usage(rule, node, aliases, ports);if (!level) return;
           var name = ui.ruleName(rule);
-          var line = text && found.find(function (item) { return item.level === level && item.label === label && item.name === name && item.text === text; });
-          if (line) line.numbers.push(index + 1);else found.push({level: level, label: label, name: name, text: text, numbers: [index + 1],
+          var line = text && found.find(function (item) { return item.level === level && item.section === section && item.name === name && item.text === text; });
+          if (line) line.numbers.push(index + 1);else found.push({level: level, section: section, name: name, text: text, numbers: [index + 1],
             removable: (ends[section] || []).some(function (field) { return usage(rule[field], node, aliases, section === "acls" && field === "dst") === 2; })});
         });
-        else add(usage(value, node, aliases, false), "Policy section " + section);
+        else add(usage(value, node, aliases, false), t("Policy section {section}", {section: section}));
       });
       found.forEach(function (item) {
-        var numbers = item.numbers, last = numbers[numbers.length - 1];
-        add(item.level, item.label + (item.name ? " “" + item.name + "”" : (numbers.length > 1 ? "s " + numbers.slice(0, -1).join(", ") + " and " : " ") + last) + (item.text ? " (" + item.text + ")" : ""), item.removable);
+        add(item.level, ruleLabel(item.section, item.name, item.numbers) + (item.text ? " (" + item.text + ")" : ""), item.removable);
       });
-    } else result.unchecked.push("access policy");
+    } else result.unchecked.push(t("access policy"));
     if (replies[1].status === "fulfilled") ((replies[1].value.settings || {}).rules || []).forEach(function (rule) {
-      if (String(rule.nodeId) === String(node.id)) result.services.push("Gateway service on port " + rule.listenPort);
-    });else result.unchecked.push("gateway services");
+      if (String(rule.nodeId) === String(node.id)) result.services.push(t("Gateway service on port {port}", {port: rule.listenPort}));
+    });else result.unchecked.push(t("gateway services"));
     return result;
   }
   function itemList(items) { var list = ui.element("ul");items.forEach(function (item) { list.appendChild(ui.element("li", "", item)); });return list; }
@@ -135,10 +148,10 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     var box = ui.element("div", "pkg-transfer-refs"), exact = result.rules.concat(result.services);
     if (exact.length) {
       box.append(ui.element("p", "", intro), itemList(exact));
-      if (result.rules.length) box.appendChild(ui.element("p", "pkg-field-help", "Once an address is freed, Headscale can give it to another machine. These rules would then apply to that machine."));
+      if (result.rules.length) box.appendChild(ui.element("p", "pkg-field-help", t("Once an address is freed, Headscale can give it to another machine. These rules would then apply to that machine.")));
     }
-    if (result.ranges.length) box.append(ui.element("p", "", "A wider address range also covers this machine in:"), itemList(result.ranges));
-    if (result.unchecked.length) box.appendChild(ui.element("p", "", "Could not check: " + result.unchecked.join(" and ") + ". Look for this machine’s addresses there before deleting it."));
+    if (result.ranges.length) box.append(ui.element("p", "", t("A wider address range also covers this machine in:")), itemList(result.ranges));
+    if (result.unchecked.length) box.appendChild(ui.element("p", "", t("Could not check: {settings}. Look for this machine’s addresses there before deleting it.", {settings: sentenceList(result.unchecked)})));
     box.hidden = !box.children.length;return box;
   }
   // Reports a change that was made, also when the list could not be read again.
@@ -148,19 +161,19 @@ window.HeadscalePackage.register("devices", function (ui, page) {
   function announce(text, name, result) {
     report(text);var box = $("message"), exact = result ? result.rules.concat(result.services) : [];
     if (exact.length) {
-      box.append(ui.element("p", "", "These settings still use the old entry or its address. They no longer apply to " + name + " until you update them:"), itemList(exact));
-      [[result.rules, "policy", "Open Access policy"], [result.services, "gateway", "Open Tailscale gateway"]].forEach(function (entry) {
+      box.append(ui.element("p", "", t("These settings still use the old entry or its address. They no longer apply to {name} until you update them:", {name: name})), itemList(exact));
+      [[result.rules, "policy", t("Open Access policy")], [result.services, "gateway", t("Open Tailscale gateway")]].forEach(function (entry) {
         if (!entry[0].length) return;
         var link = ui.element("a", "", entry[2]);link.href = "/web/" + entry[1] + ".html";box.append(link, document.createTextNode(" "));
       });
     }
-    if (result && result.unchecked.length) box.appendChild(ui.element("p", "", "Could not check: " + result.unchecked.join(" and ") + "."));
+    if (result && result.unchecked.length) box.appendChild(ui.element("p", "", t("Could not check: {settings}.", {settings: sentenceList(result.unchecked)})));
     box.scrollIntoView({block: "nearest"});
   }
   function transfer(node, registered) {
     var id = String(node.id), name = nodeName(node), tagged = nodeTags(node).length > 0, closed = false, creating = false, finished = false, key = null, waiting = null, timer;
     var base = window.HeadscalePackage, dialog = ui.element("dialog", "pkg-dialog pkg-transfer");
-    var heading = ui.element("h2", "", "Change user of " + name), body = ui.element("div"), failed = ui.element("p", "pkg-notice pkg-error"), footer = ui.element("div", "pkg-actions pkg-dialog-footer");
+    var heading = ui.element("h2", "", t("Change user of {name}", {name: name})), body = ui.element("div"), failed = ui.element("p", "pkg-notice pkg-error"), footer = ui.element("div", "pkg-actions pkg-dialog-footer");
     heading.id = "pkg-transfer-title";heading.tabIndex = -1;dialog.setAttribute("aria-labelledby", heading.id);failed.hidden = true;failed.setAttribute("role", "alert");
     dialog.append(heading, body, failed, footer);document.body.appendChild(dialog);
     function fail(error) { failed.textContent = error ? error.message : "";failed.hidden = !error; }
@@ -175,7 +188,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     async function dropKey(leaving) {
       var unused = key;key = null;if (!unused) return true;
       try { await base.api("/api/v1/preauthkey/expire", {method: "POST", body: {id: String(unused.id)}, keepalive: Boolean(leaving)});return true; }
-      catch (_) { base.message("The unused key for " + name + " could not be revoked. Expire key #" + unused.id + " in Connect a device, or wait: it expires within the hour.", true);return false; }
+      catch (_) { base.message(t("The unused key for {name} could not be revoked. Expire key #{id} in Connect a device, or wait: it expires within the hour.", {name: name, id: unused.id}), true);return false; }
     }
     // The shared shell opens its own window for every new key; this one shows it already.
     var keyWindow = new MutationObserver(function () { var extra = document.getElementById("pkg-created-key");if (extra) extra.close(); });
@@ -186,8 +199,8 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       var hadKey = Boolean(key), revoked = await dropKey();if (!waiting) return;
       await load();if (!revoked) return;
       var match = nodes.find(function (item) { return ownedBy(item, waiting.user.id) && sameMachine(item, node) && waiting.before.get(String(item.id)) !== item.nodeKey; });
-      if (match) report(name + " had already joined as " + ui.userName(waiting.user) + "." + (String(match.id) === id ? "" : " Choose “Finish user change” on the entry marked “User change to finish”."));
-      else report("User change cancelled. " + (hadKey ? "The key no longer works. " : "") + name + " has not changed.");
+      if (match) report(t("{name} had already joined as {user}.", {name: name, user: ui.userName(waiting.user)}) + (String(match.id) === id ? "" : " " + t("Choose “Finish user change” on the entry marked “User change to finish”.")));
+      else report(hadKey ? t("User change cancelled. The key no longer works. {name} has not changed.", {name: name}) : t("User change cancelled. {name} has not changed.", {name: name}));
     }
     dialog.addEventListener("close", function () {
       closed = true;clearTimeout(timer);window.removeEventListener("pagehide", leave);dialog.remove();
@@ -197,39 +210,39 @@ window.HeadscalePackage.register("devices", function (ui, page) {
 
     function choose() {
       var targets = users.filter(function (user) { return tagged || String(user.id) !== String((node.user || {}).id); });
-      show("Change user of " + name, [ui.element("p", "", "Headscale cannot move a machine to another user. You run one command on the machine and it joins again under the new user, as a new entry with a new VPN address. The current entry stays until you delete it."),
-        ui.element("p", "pkg-muted", "Current address: " + addresses(node))], [button("Cancel", function () { dialog.close(); })]);
-      if (tagged) body.appendChild(ui.element("p", "pkg-note", "This machine is tagged, so no user owns it. Under the new user it loses its tags and the access they give."));
-      if (!targets.length) { body.appendChild(ui.element("p", "pkg-empty", "Create another user first."));return; }
-      var refs = ui.element("div");body.appendChild(refs);references(node).then(function (result) { if (refs.isConnected) refs.replaceWith(referenceNote(result, "These settings use the current entry or its address. Update them yourself after the change:")); });
-      var user = select("New user", "user", targets.map(function (item) { return [ui.userName(item), String(item.id)]; }));
-      var system = select("Machine", "system", [["Linux", "linux"], ["Windows", "windows"], ["Mac", "macos"], ["Phone or tablet", "phone"]]);
-      var method = select("How it joins", "method", [["One-time key", "key"], ["The new user signs in", "login"]]);
+      show(t("Change user of {name}", {name: name}), [ui.element("p", "", t("Headscale cannot move a machine to another user. You run one command on the machine and it joins again under the new user, as a new entry with a new VPN address. The current entry stays until you delete it.")),
+        ui.element("p", "pkg-muted", t("Current address: {addresses}", {addresses: addresses(node)}))], [button(t("Cancel"), function () { dialog.close(); })]);
+      if (tagged) body.appendChild(ui.element("p", "pkg-note", t("This machine is tagged, so no user owns it. Under the new user it loses its tags and the access they give.")));
+      if (!targets.length) { body.appendChild(ui.element("p", "pkg-empty", t("Create another user first.")));return; }
+      var refs = ui.element("div");body.appendChild(refs);references(node).then(function (result) { if (refs.isConnected) refs.replaceWith(referenceNote(result, t("These settings use the current entry or its address. Update them yourself after the change:"))); });
+      var user = select(t("New user"), "user", targets.map(function (item) { return [ui.userName(item), String(item.id)]; }));
+      var system = select(t("Machine"), "system", [["Linux", "linux"], ["Windows", "windows"], ["Mac", "macos"], [t("Phone or tablet"), "phone"]]);
+      var method = select(t("How it joins"), "method", [[t("One-time key"), "key"], [t("The new user signs in"), "login"]]);
       var help = ui.element("p", "pkg-field-help");body.appendChild(help);
       function target() { return targets.find(function (item) { return String(item.id) === user.value; }); }
       function explain() {
         var phone = system.value === "phone";if (phone) method.value = "login";method.disabled = phone;
         // Headscale lets these logins take a tagged entry back in place.
         var claimed = tagged && (node.registerMethod === "REGISTER_METHOD_AUTH_KEY" ? String(((node.preAuthKey || {}).user || {}).id) === user.value : method.value === "login");
-        help.textContent = (method.value === "key" ? "The key works once and expires within an hour." : target().provider === "oidc" ? "The new user signs in with their own account in the browser." : "Tailscale opens a page with a registration key. You enter that key here in the next step.") +
-          (claimed ? " In this case the machine keeps its current entry and address." : "");
+        help.textContent = (method.value === "key" ? t("The key works once and expires within an hour.") : target().provider === "oidc" ? t("The new user signs in with their own account in the browser.") : t("Tailscale opens a page with a registration key. You enter that key here in the next step.")) +
+          (claimed ? " " + t("In this case the machine keeps its current entry and address.") : "");
       }
       [user, system, method].forEach(function (input) { input.addEventListener("change", explain); });explain();
-      var next = button("Continue", async function () {
+      var next = button(t("Continue"), async function () {
         next.disabled = true;fail();
         try {
           // Compare with the server as it is now, not with the list on screen.
           var before = new Map(((await ui.api("/api/v1/node")).nodes || []).map(function (item) { return [String(item.id), item.nodeKey]; }));
-          if (!before.has(id)) throw new Error("This machine no longer exists. Refresh the list.");
+          if (!before.has(id)) throw new Error(t("This machine no longer exists. Refresh the list."));
           var origin = await ui.coordinationOrigin();
           if (closed) return;
           if (method.value === "key") {
             creating = true;
             var data = await ui.api("/api/v1/preauthkey", {method: "POST", body: {user: user.value, reusable: false, ephemeral: false, expiration: new Date(Date.now() + 3600000).toISOString()}});
-            if (!data.preAuthKey || !data.preAuthKey.key) throw new Error("The server did not return the complete key. Try again.");
+            if (!data.preAuthKey || !data.preAuthKey.key) throw new Error(t("The server did not return the complete key. Try again."));
             key = data.preAuthKey;
           }
-          if (closed) { if (await dropKey()) ui.message("User change cancelled. The key no longer works. " + name + " has not changed.");return; }
+          if (closed) { if (await dropKey()) ui.message(t("User change cancelled. The key no longer works. {name} has not changed.", {name: name}));return; }
           connect(target(), system.value, origin, before);
         } catch (error) { fail(error);next.disabled = false; }
         // The shell reads the same response on its own; let it finish before looking away.
@@ -242,25 +255,25 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       var parts = [], keyId = key && String(key.id), deadline = Date.now() + 3600000, local = !key && manualUser(user), registration;
       waiting = {user: user, before: before};
       if (system === "phone") {
-        parts.push(ui.element("p", "", "On the phone or tablet, open Tailscale, log out, then connect again with this server address and sign in as " + ui.userName(user) + "."), ui.element("pre", "pkg-command", origin));
+        parts.push(ui.element("p", "", t("On the phone or tablet, open Tailscale, log out, then connect again with this server address and sign in as {user}.", {user: ui.userName(user)})), ui.element("pre", "pkg-command", origin));
       } else {
         var program = {linux: "sudo tailscale", windows: "tailscale", macos: "/Applications/Tailscale.app/Contents/MacOS/Tailscale"}[system];
         var command = function (secret) { return program + " up --login-server=" + origin + (key ? " --auth-key=" + secret : "") + " --force-reauth"; };
-        var shown = ui.element("pre", "pkg-command", command("<one-time key>")), copy = button(key ? "Copy command (includes key)" : "Copy command", function () { ui.copy(command(key && key.key), copy); }, "pkg-primary");
+        var shown = ui.element("pre", "pkg-command", command(t("<one-time key>"))), copy = button(key ? t("Copy command (includes key)") : t("Copy command"), function () { ui.copy(command(key && key.key), copy); }, "pkg-primary");
         var actions = ui.element("div", "pkg-actions");actions.appendChild(copy);
         if (key) {
-          var reveal = button("Show key", function () { var hidden = reveal.getAttribute("aria-pressed") !== "true";shown.textContent = command(hidden ? key.key : "<one-time key>");reveal.textContent = hidden ? "Hide key" : "Show key";reveal.setAttribute("aria-pressed", String(hidden)); });
+          var reveal = button(t("Show key"), function () { var hidden = reveal.getAttribute("aria-pressed") !== "true";shown.textContent = command(hidden ? key.key : t("<one-time key>"));reveal.textContent = hidden ? t("Hide key") : t("Show key");reveal.setAttribute("aria-pressed", String(hidden)); });
           reveal.setAttribute("aria-pressed", "false");actions.appendChild(reveal);
         }
-        parts.push(ui.element("p", "", "Run this command on " + name + " itself. Its VPN connection drops while it joins again, so do not run it through that connection."), shown, actions,
-          ui.element("p", "pkg-field-help", "If Tailscale answers that other settings must be mentioned, run the full command it prints. It keeps the machine’s own settings, such as announced routes."));
+        parts.push(ui.element("p", "", t("Run this command on {name} itself. Its VPN connection drops while it joins again, so do not run it through that connection.", {name: name})), shown, actions,
+          ui.element("p", "pkg-field-help", t("If Tailscale answers that other settings must be mentioned, run the full command it prints. It keeps the machine’s own settings, such as announced routes.")));
       }
-      var status = ui.element("p", "pkg-note", "Waiting for " + name + " to join as " + ui.userName(user) + "…");status.setAttribute("role", "status");
+      var status = ui.element("p", "pkg-note", t("Waiting for {name} to join as {user}…", {name: name, user: ui.userName(user)}));status.setAttribute("role", "status");
       if (local) {
         registration = ui.element("form", "pkg-transfer-register");
-        var label = ui.element("label", "pkg-label", "Registration key"), field = ui.element("input"), register = ui.element("button", "pkg-button", "Register for " + ui.userName(user));
+        var label = ui.element("label", "pkg-label", t("Registration key")), field = ui.element("input"), register = ui.element("button", "pkg-button", t("Register for {user}", {user: ui.userName(user)}));
         field.id = "pkg-transfer-registration";label.htmlFor = field.id;field.required = true;field.autocomplete = "off";register.type = "submit";
-        registration.append(label, field, ui.element("p", "pkg-field-help", "Tailscale opens a page that shows this key. Paste the key, or the whole command from that page."), register);
+        registration.append(label, field, ui.element("p", "pkg-field-help", t("Tailscale opens a page that shows this key. Paste the key, or the whole command from that page.")), register);
         registration.addEventListener("submit", async function (event) {
           event.preventDefault();register.disabled = true;fail();
           try {
@@ -272,8 +285,8 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         });
         parts.push(registration);
       }
-      parts.push(status);if (key) parts.push(ui.element("p", "pkg-field-help", "Keep this window open. Closing it cancels the key."));
-      show(system === "phone" ? "Sign in on " + name + " as " + ui.userName(user) : "Run this command on " + name, parts, [button("Cancel", function () { dialog.close(); })]);
+      parts.push(status);if (key) parts.push(ui.element("p", "pkg-field-help", t("Keep this window open. Closing it cancels the key.")));
+      show(system === "phone" ? t("Sign in on {name} as {user}", {name: name, user: ui.userName(user)}) : t("Run this command on {name}", {name: name}), parts, [button(t("Cancel"), function () { dialog.close(); })]);
       async function check() {
         try {
           var list = (await ui.api("/api/v1/node")).nodes || [];if (closed) return;
@@ -286,12 +299,12 @@ window.HeadscalePackage.register("devices", function (ui, page) {
           }
           var stray = keyId && changed.find(function (item) { return String((item.preAuthKey || {}).id) === keyId; });
           if (stray) {
-            key = null;finished = true;heading.textContent = "The key was used on another machine";heading.focus();status.textContent = "The key was used on another machine, " + nodeName(stray) + " (" + addresses(stray) + "). It now belongs to " + ui.userName(user) + ". " + name + " has not changed.";
-            footer.replaceChildren(button("Close", function () { dialog.close(); }));load();return;
+            key = null;finished = true;heading.textContent = t("The key was used on another machine");heading.focus();status.textContent = t("The key was used on another machine, {machine} ({addresses}). It now belongs to {user}. {name} has not changed.", {machine: nodeName(stray), addresses: addresses(stray), user: ui.userName(user), name: name});
+            footer.replaceChildren(button(t("Close"), function () { dialog.close(); }));load();return;
           }
         } catch (_) { /* A brief server restart must not end the wait. */ }
         if (closed) return;
-        if (keyId && Date.now() > deadline) { key = null;status.textContent = "The key has expired. Start again to create another one.";return; }
+        if (keyId && Date.now() > deadline) { key = null;status.textContent = t("The key has expired. Start again to create another one.");return; }
         timer = setTimeout(check, 3000);
       }
       timer = setTimeout(check, 1500);
@@ -301,43 +314,45 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       finished = true;
       var owner = users.find(function (item) { return ownedBy(entry, item.id); }) || entry.user, ownerName = ui.userName(owner), current = entry, old = node, state = "checking", sure = null;
       // An older entry in use means that the machine went back to a former user.
-      var returned = Number(entry.id) < Number(id), label = returned ? nodeName(entry) : name, spare = returned ? "unused" : "old";
-      var title = label + (returned ? " is back with " : " joined as ") + ownerName;
+      var returned = Number(entry.id) < Number(id), label = returned ? nodeName(entry) : name;
+      var title = returned ? t("{name} is back with {user}", {name: label, user: ownerName}) : t("{name} joined as {user}", {name: label, user: ownerName});
       if (!registered) load();
       if (String(entry.id) === id) {
-        show(name + " joined as " + ownerName, [ui.element("p", "pkg-note", name + " now belongs to " + ownerName + ". It kept its entry and its address, " + addresses(entry) + ".")], [button("Close", function () { dialog.close(); }, "pkg-primary")]);return;
+        show(t("{name} joined as {user}", {name: name, user: ownerName}), [ui.element("p", "pkg-note", t("{name} now belongs to {user}. It kept its entry and its address, {addresses}.", {name: name, user: ownerName, addresses: addresses(entry)}))], [button(t("Close"), function () { dialog.close(); }, "pkg-primary")]);return;
       }
       var facts = ui.element("dl", "pkg-facts"), refs = ui.element("div"), note = ui.element("p", "pkg-note"), choices = ui.element("div");note.setAttribute("role", "status");
-      fact(facts, returned ? "Address in use" : "New address", addresses(entry));fact(facts, returned ? "Unused address" : "Old address", addresses(node));
-      var later = button("Finish later", function () { dialog.close(); }), again = button("Check again", function () { clearTimeout(timer);refresh(); });
+      fact(facts, returned ? t("Address in use") : t("New address"), addresses(entry));fact(facts, returned ? t("Unused address") : t("Old address"), addresses(node));
+      var later = button(t("Finish later"), function () { dialog.close(); }), again = button(t("Check again"), function () { clearTimeout(timer);refresh(); });
       show(title, [note, facts, refs, choices], [later, again]);
-      references(node).then(function (result) { if (refs.isConnected) refs.replaceWith(referenceNote(result, "These settings use the " + spare + " entry or its address. Update them yourself after the change:")); });
+      references(node).then(function (result) { if (refs.isConnected) refs.replaceWith(referenceNote(result, returned ? t("These settings use the unused entry or its address. Update them yourself after the change:") : t("These settings use the old entry or its address. Update them yourself after the change:"))); });
       function check(label, checked, help) {
         var row = ui.element("label", "pkg-check"), input = ui.element("input");input.type = "checkbox";input.checked = checked;row.append(input, document.createTextNode(label));choices.appendChild(row);
         if (help) input.help = choices.appendChild(ui.element("p", "pkg-field-help", help));return input;
       }
-      var approved = node.approvedRoutes || [], routes = approved.length ? check("Approve the same routes: " + approved.join(", "), !returned, "Only routes the machine announces now are approved.") : null;
-      var certain = check("I checked on the machine: it uses " + addresses(entry), false, "On a computer, “tailscale ip” shows the address in use.");
-      var remove = check("Delete the " + spare + " entry (#" + id + ", " + addresses(node) + ")", false, "This cannot be undone.");
-      var rename = !returned && nodeName(entry) !== name ? check("Name the new entry " + name, false, "Available with the deletion: two entries cannot share a name.") : null;
+      var approved = node.approvedRoutes || [], routes = approved.length ? check(t("Approve the same routes: {routes}", {routes: approved.join(", ")}), !returned, t("Only routes the machine announces now are approved.")) : null;
+      var certain = check(t("I checked on the machine: it uses {addresses}", {addresses: addresses(entry)}), false, t("On a computer, “tailscale ip” shows the address in use."));
+      var spare = {id: id, addresses: addresses(node)};
+      var remove = check(returned ? t("Delete the unused entry (#{id}, {addresses})", spare) : t("Delete the old entry (#{id}, {addresses})", spare), false, t("This cannot be undone."));
+      var rename = !returned && nodeName(entry) !== name ? check(t("Name the new entry {name}", {name: name}), false, t("Available with the deletion: two entries cannot share a name.")) : null;
       // A new entry gets a numbered name only because the old one still holds it.
       var numbered = nodeName(entry).replace(/-\d+$/, "") === name;
       function snapshot() { return [state, old.nodeKey, current.nodeKey].join(" "); }
       // Reads the server again. Throws when the entries are no longer the ones shown.
       async function look() {
         var list = (await ui.api("/api/v1/node")).nodes || [], latest = list.find(function (item) { return String(item.id) === String(entry.id); });
-        if (!latest || !sameMachine(latest, node) || !ownedBy(latest, owner.id)) throw new Error("The new entry is no longer there. Nothing was deleted. Close this window and refresh the list.");
+        if (!latest || !sameMachine(latest, node) || !ownedBy(latest, owner.id)) throw new Error(t("The new entry is no longer there. Nothing was deleted. Close this window and refresh the list."));
         current = latest;old = list.find(function (item) { return String(item.id) === id; });
         state = old ? standing(old, current) : "gone";
       }
       function mayDelete() { return state === "moved" || ((state === "both" || state === "none") && certain.checked && sure === snapshot()); }
       function update() {
         var unclear = state === "both" || state === "none", inUse = state === "back";
-        var text = {checking: "Checking which entry the machine uses…", moved: returned ? "The machine is connected through entry #" + entry.id + ". Entry #" + id + " is no longer used." : "The machine is connected through its new entry. Choose what to carry over.",
-          both: "Both entries still show as connected. This is normal for a few seconds after a change. Wait before deleting anything.",
-          none: "Neither entry is connected, so this page cannot tell which one the machine uses. Turn the machine on and connect it before deleting anything.",
-          back: "The machine is using its " + (returned ? "other" : "old") + " entry again (#" + id + ", " + addresses(node) + "), so that entry must stay. To move it again, close this window and choose “Change user”.",
-          gone: "The old entry no longer exists. Choose what to carry over."}[state];
+        var text = {checking: t("Checking which entry the machine uses…"), moved: returned ? t("The machine is connected through entry #{current}. Entry #{unused} is no longer used.", {current: entry.id, unused: id}) : t("The machine is connected through its new entry. Choose what to carry over."),
+          both: t("Both entries still show as connected. This is normal for a few seconds after a change. Wait before deleting anything."),
+          none: t("Neither entry is connected, so this page cannot tell which one the machine uses. Turn the machine on and connect it before deleting anything."),
+          back: returned ? t("The machine is using its other entry again (#{id}, {addresses}), so that entry must stay. To move it again, close this window and choose “Change user”.", spare) :
+            t("The machine is using its old entry again (#{id}, {addresses}), so that entry must stay. To move it again, close this window and choose “Change user”.", spare),
+          gone: t("The old entry no longer exists. Choose what to carry over.")}[state];
         if (note.textContent !== text) note.textContent = text;
         if (certain.checked && old && sure !== snapshot()) certain.checked = false;
         choices.hidden = inUse || state === "checking";
@@ -345,8 +360,8 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         remove.disabled = !old || !mayDelete();if (remove.disabled) remove.checked = false;
         if (rename) { var ready = remove.checked || state === "gone";if (rename.disabled === ready) rename.checked = ready && numbered;rename.disabled = !ready; }
         again.hidden = state === "moved" || state === "gone";
-        submit.hidden = inUse || state === "checking";submit.textContent = remove.checked ? "Apply and delete " + spare + " entry" : "Apply";submit.className = "pkg-button " + (remove.checked ? "pkg-danger" : "pkg-primary");
-        later.textContent = inUse ? "Close" : "Finish later";
+        submit.hidden = inUse || state === "checking";submit.textContent = !remove.checked ? t("Apply") : returned ? t("Apply and delete unused entry") : t("Apply and delete old entry");submit.className = "pkg-button " + (remove.checked ? "pkg-danger" : "pkg-primary");
+        later.textContent = inUse ? t("Close") : t("Finish later");
       }
       var busy = false;
       // Closing the dialog during the last step would hide its result.
@@ -361,27 +376,27 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         if (closed || busy) return;
         update();timer = setTimeout(refresh, 3000);
       }
-      var submit = button("Apply", async function () {
+      var submit = button(t("Apply"), async function () {
         var deleting = remove.checked, renaming = Boolean(rename && rename.checked && !rename.disabled), done = [];hold(true);clearTimeout(timer);fail();
         var used = await references(node);
         try {
           await look();
-          if (state === "back") throw new Error("The machine has just gone back to its old entry. Nothing was changed.");
-          if (deleting && old && !mayDelete()) throw new Error("The connection of this machine has just changed. Nothing was deleted. Read the current state above.");
+          if (state === "back") throw new Error(t("The machine has just gone back to its old entry. Nothing was changed."));
+          if (deleting && old && !mayDelete()) throw new Error(t("The connection of this machine has just changed. Nothing was deleted. Read the current state above."));
           if (routes && routes.checked && state !== "back") {
             var wanted = approved.filter(function (route) { return (current.availableRoutes || []).includes(route); }), missing = approved.filter(function (route) { return !wanted.includes(route); });
-            if (wanted.length) { await ui.api("/api/v1/node/" + encodeURIComponent(entry.id) + "/approve_routes", {method: "POST", body: {routes: Array.from(new Set((current.approvedRoutes || []).concat(wanted)))}});done.push("Routes approved: " + wanted.join(", ") + "."); }
-            if (missing.length) done.push("Not announced, so not approved: " + missing.join(", ") + ".");
+            if (wanted.length) { await ui.api("/api/v1/node/" + encodeURIComponent(entry.id) + "/approve_routes", {method: "POST", body: {routes: Array.from(new Set((current.approvedRoutes || []).concat(wanted)))}});done.push(t("Routes approved: {routes}.", {routes: wanted.join(", ")})); }
+            if (missing.length) done.push(t("Not announced, so not approved: {routes}.", {routes: missing.join(", ")}));
           }
           if (deleting) {
             await look();
-            if (old && !mayDelete()) throw new Error("The connection of this machine has just changed. The old entry was not deleted. Read the current state above.");
-            if (old) { await ui.api("/api/v1/node/" + encodeURIComponent(id), {method: "DELETE"});done.push(returned ? "Unused entry deleted." : "Old entry deleted."); }
+            if (old && !mayDelete()) throw new Error(t("The connection of this machine has just changed. The old entry was not deleted. Read the current state above."));
+            if (old) { await ui.api("/api/v1/node/" + encodeURIComponent(id), {method: "DELETE"});done.push(returned ? t("Unused entry deleted.") : t("Old entry deleted.")); }
           }
-          if (renaming) { await ui.api("/api/v1/node/" + encodeURIComponent(entry.id) + "/rename/" + encodeURIComponent(name), {method: "POST"});done.push("Name kept."); }
-          expanded.add(String(entry.id));await load();dialog.close();announce([label + " now belongs to " + ownerName + "."].concat(done).join(" "), label, used);
+          if (renaming) { await ui.api("/api/v1/node/" + encodeURIComponent(entry.id) + "/rename/" + encodeURIComponent(name), {method: "POST"});done.push(t("Name kept.")); }
+          expanded.add(String(entry.id));await load();dialog.close();announce([t("{name} now belongs to {user}.", {name: label, user: ownerName})].concat(done).join(" "), label, used);
         } catch (error) {
-          await load();hold(false);update();fail(new Error((done.length ? done.join(" ") + " Then: " : "") + error.message));if (!submit.hidden) submit.focus({preventScroll: true});timer = setTimeout(refresh, 10000);
+          await load();hold(false);update();fail(new Error(done.length ? t("{done} Then: {error}", {done: done.join(" "), error: error.message}) : error.message));if (!submit.hidden) submit.focus({preventScroll: true});timer = setTimeout(refresh, 10000);
         }
       }, "pkg-primary");
       certain.addEventListener("change", function () { sure = certain.checked ? snapshot() : null;update(); });
@@ -395,60 +410,60 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     var summary = ui.element("summary"), dot = ui.element("span", "pkg-state-dot" + (node.online ? " pkg-state-dot-online" : ""));dot.setAttribute("aria-hidden", "true");summary.appendChild(dot);
     summary.addEventListener("click", function () { if (card.open) expanded.delete(id);else expanded.add(id); });
     var title = ui.element("span", "pkg-entry-name", name);title.appendChild(ui.element("span", "pkg-entry-id", "#" + id));summary.appendChild(title);
-    var newer = replacement(node);if (newer) title.appendChild(ui.element("span", "pkg-badge pkg-transfer-badge", "User change to finish"));
-    summary.appendChild(ui.element("span", "pkg-entry-meta", (node.online ? "Online" : "Offline") + " · " + (node.ipAddresses || []).join(" · ")));card.appendChild(summary);
+    var newer = replacement(node);if (newer) title.appendChild(ui.element("span", "pkg-badge pkg-transfer-badge", t("User change to finish")));
+    summary.appendChild(ui.element("span", "pkg-entry-meta", (node.online ? t("Online") : t("Offline")) + " · " + (node.ipAddresses || []).join(" · ")));card.appendChild(summary);
     var content = ui.element("div", "pkg-entry-body"), facts = ui.element("dl", "pkg-facts");
-    fact(facts, "User", userName(node));fact(facts, "Hostname", node.name || name);fact(facts, "Addresses", (node.ipAddresses || []).length ? "" : "Not assigned");
+    fact(facts, t("User"), userName(node));fact(facts, t("Hostname"), node.name || name);fact(facts, t("Addresses"), (node.ipAddresses || []).length ? "" : t("Not assigned"));
     (node.ipAddresses || []).forEach(function (ip, index) {
       // The name follows the button's text, so that "Copied" is announced with the address.
-      var line = ui.element("div", "pkg-address"), text = ui.element("span", "", ip), copy = ui.element("button", "pkg-button pkg-small-button", "Copy");
+      var line = ui.element("div", "pkg-address"), text = ui.element("span", "", ip), copy = ui.element("button", "pkg-button pkg-small-button", t("Copy"));
       text.id = "address-" + id + "-" + index;copy.id = "copy-" + text.id;copy.type = "button";copy.setAttribute("aria-labelledby", copy.id + " " + text.id);
       copy.addEventListener("click", function () { ui.copy(ip, copy); });line.append(text, copy);facts.lastElementChild.appendChild(line);
     });
-    fact(facts, "Last seen", node.online ? "Online now" : (Date.parse(node.lastSeen) > 0 ? ui.date(node.lastSeen) : "Never"));fact(facts, "Created", ui.date(node.createdAt));fact(facts, "Expiry", Date.parse(node.expiry) > 0 ? ui.date(node.expiry) : "No expiry");
-    fact(facts, "Tags", nodeTags(node).join(", ") || "None");content.appendChild(facts);
+    fact(facts, t("Last seen"), node.online ? t("Online now") : (Date.parse(node.lastSeen) > 0 ? ui.date(node.lastSeen) : t("Never")));fact(facts, t("Created"), ui.date(node.createdAt));fact(facts, t("Expiry"), Date.parse(node.expiry) > 0 ? ui.date(node.expiry) : t("No expiry"));
+    fact(facts, t("Tags"), nodeTags(node).join(", ") || t("None"));content.appendChild(facts);
     var actions = ui.element("div", "pkg-actions");
-    action(actions, "Rename machine", function () {
-      ui.formDialog("Rename " + name, "", [{name: "name", label: "Machine name", value: name}], "Save name", async function (value) {
-        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/rename/" + encodeURIComponent(value.name), {method: "POST"});await reload("Machine renamed.");
+    action(actions, t("Rename machine"), function () {
+      ui.formDialog(t("Rename {name}", {name: name}), "", [{name: "name", label: t("Machine name"), value: name}], t("Save name"), async function (value) {
+        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/rename/" + encodeURIComponent(value.name), {method: "POST"});await reload(t("Machine renamed."));
       });
     });
-    action(actions, "Edit tags", function () {
-      ui.formDialog("Tags for " + name, nodeTags(node).length ? "Separate tags with commas. At least one tag is required." : "Adding tags removes user ownership. This cannot be undone.", [{name: "tags", label: "Tags", value: nodeTags(node).join(", "), maxLength: 1000}], "Save tags", async function (value) {
+    action(actions, t("Edit tags"), function () {
+      ui.formDialog(t("Tags for {name}", {name: name}), nodeTags(node).length ? t("Separate tags with commas. At least one tag is required.") : t("Adding tags removes user ownership. This cannot be undone."), [{name: "tags", label: t("Tags"), value: nodeTags(node).join(", "), maxLength: 1000}], t("Save tags"), async function (value) {
         var tags = value.tags.split(",").map(function (tag) { return tag.trim(); }).filter(Boolean);
-        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/tags", {method: "POST", body: {tags: tags}});await reload("Machine tags saved.");
+        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/tags", {method: "POST", body: {tags: tags}});await reload(t("Machine tags saved."));
       });
     });
-    action(actions, "Change user", function () { transfer(node); });
+    action(actions, t("Change user"), function () { transfer(node); });
     if (newer) {
-      content.appendChild(ui.element("p", "pkg-field-help", "This machine also joined as " + userName(newer) + " (#" + newer.id + ", " + addresses(newer) + ")."));
-      action(actions, "Finish user change", function () { transfer(node, newer); });
+      content.appendChild(ui.element("p", "pkg-field-help", t("This machine also joined as {user} (#{id}, {addresses}).", {user: userName(newer), id: newer.id, addresses: addresses(newer)})));
+      action(actions, t("Finish user change"), function () { transfer(node, newer); });
     }
-    action(actions, "Expire machine", function () {
-      ui.formDialog("Expire " + name + "?", "Authentication will be required again.", [], "Expire machine", async function () {
-        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/expire", {method: "POST"});await reload("Machine expired.");
+    action(actions, t("Expire machine"), function () {
+      ui.formDialog(t("Expire {name}?", {name: name}), t("Authentication will be required again."), [], t("Expire machine"), async function () {
+        await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/expire", {method: "POST"});await reload(t("Machine expired."));
       }, true);
     });
-    action(actions, "Delete machine", function () {
+    action(actions, t("Delete machine"), function () {
       var offer = null, remove = null;
-      var dialog = ui.formDialog("Delete " + name + "?", "The machine must register again to reconnect. Headscale can then give its address, " + addresses(node) + ", to another machine.", [], "Delete machine", async function () {
+      var dialog = ui.formDialog(t("Delete {name}?", {name: name}), t("The machine must register again to reconnect. Headscale can then give its address, {addresses}, to another machine.", {addresses: addresses(node)}), [], t("Delete machine"), async function () {
         var cleaned = false;
         // The rules go first, so that the address is never free while they still name it.
         if (remove && remove.checked) {
           try { cleaned = (await ui.api("/api/v1/package/policy/remove-device", {method: "POST", body: {nodeId: id}})).changed || offer.hidden; }
-          catch (error) { throw new Error("The access rules could not be removed, so the machine was not deleted. " + error.message); }
+          catch (error) { throw new Error(t("The access rules could not be removed, so the machine was not deleted.") + " " + error.message); }
         }
         // Not tied to this page: leaving it now must not keep a device whose rules are gone.
         try { await window.HeadscalePackage.api("/api/v1/node/" + encodeURIComponent(id), {method: "DELETE"}); }
         catch (error) {
           if (!cleaned) throw error;
-          offer.hidden = true;throw new Error("The access rules were removed, but the machine is still there. " + error.message);
+          offer.hidden = true;throw new Error(t("The access rules were removed, but the machine is still there.") + " " + error.message);
         }
-        var result = cleaned ? "Machine deleted. Its access rules were removed." : "Machine deleted.";
+        var result = cleaned ? t("Machine deleted. Its access rules were removed.") : t("Machine deleted.");
         if ($("message").isConnected) await reload(result);else window.HeadscalePackage.message(result);
       }, true);
       if (!dialog) return;
-      var refs = ui.element("p", "pkg-note", "Checking which rules and services use this machine…"), submit = dialog.querySelector('button[type="submit"]');refs.setAttribute("role", "status");
+      var refs = ui.element("p", "pkg-note", t("Checking which rules and services use this machine…")), submit = dialog.querySelector('button[type="submit"]');refs.setAttribute("role", "status");
       dialog.querySelector(".pkg-dialog-footer").before(refs);submit.disabled = true;
       references(node).then(function (result) {
         submit.disabled = false;var box;
@@ -456,24 +471,24 @@ window.HeadscalePackage.register("devices", function (ui, page) {
           offer = ui.element("div", "pkg-transfer-refs");remove = ui.element("input");remove.type = "checkbox";remove.checked = true;
           var label = ui.element("label", "pkg-check"), help = ui.element("p", "pkg-field-help");help.id = "pkg-delete-rules-help";remove.setAttribute("aria-describedby", help.id);
           var explain = function () {
-            help.textContent = remove.checked ? "Only this machine is taken out. Rules that also name other machines stay for them. Headscale restarts briefly." :
-              "Remove or update these rules first, or another machine may inherit the access: once an address is freed, Headscale can give it to another machine.";
+            help.textContent = remove.checked ? t("Only this machine is taken out. Rules that also name other machines stay for them. Headscale restarts briefly.") :
+              t("Remove or update these rules first, or another machine may inherit the access: once an address is freed, Headscale can give it to another machine.");
           };
-          remove.addEventListener("change", explain);explain();label.append(remove, document.createTextNode("Also remove these access rules"));offer.append(label, itemList(result.removable), help);
+          remove.addEventListener("change", explain);explain();label.append(remove, document.createTextNode(t("Also remove these access rules")));offer.append(label, itemList(result.removable), help);
           var others = result.rules.filter(function (text) { return !result.removable.includes(text); });
-          box = referenceNote({rules: [], services: others.concat(result.services), ranges: result.ranges, unchecked: result.unchecked}, "These settings also use this machine and are not changed:");
-        } else box = referenceNote(result, "These settings use this machine or its address. Remove or update them first, or another machine may inherit the access:");
-        refs.textContent = box.hidden && !offer ? "No rule or gateway service names this machine’s address." : "";refs.hidden = Boolean(offer) || !box.hidden;refs.after(box);if (offer) refs.after(offer);
+          box = referenceNote({rules: [], services: others.concat(result.services), ranges: result.ranges, unchecked: result.unchecked}, t("These settings also use this machine and are not changed:"));
+        } else box = referenceNote(result, t("These settings use this machine or its address. Remove or update them first, or another machine may inherit the access:"));
+        refs.textContent = box.hidden && !offer ? t("No rule or gateway service names this machine’s address.") : "";refs.hidden = Boolean(offer) || !box.hidden;refs.after(box);if (offer) refs.after(offer);
       });
     });content.appendChild(actions);
     var routes = Array.from(new Set((node.availableRoutes || []).concat(node.subnetRoutes || [], node.approvedRoutes || [])));
     if (routes.length) {
-      content.appendChild(ui.element("h3", "", "Subnet routes"));var form = ui.element("form"), inputs = [];
+      content.appendChild(ui.element("h3", "", t("Subnet routes")));var form = ui.element("form"), inputs = [];
       routes.forEach(function (route) { var label = ui.element("label", "pkg-check"), checkbox = ui.element("input");checkbox.type = "checkbox";checkbox.value = route;checkbox.checked = (node.approvedRoutes || []).includes(route);inputs.push(checkbox);label.append(checkbox, document.createTextNode(route));form.appendChild(label); });
-      var save = ui.element("button", "pkg-button", "Save approved routes");save.type = "submit";form.appendChild(save);
+      var save = ui.element("button", "pkg-button", t("Save approved routes"));save.type = "submit";form.appendChild(save);
       form.addEventListener("submit", async function (event) {
         event.preventDefault();save.disabled = true;
-        try { await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/approve_routes", {method: "POST", body: {routes: inputs.filter(function (input) { return input.checked; }).map(function (input) { return input.value; })}});await reload("Approved routes saved."); }
+        try { await ui.api("/api/v1/node/" + encodeURIComponent(id) + "/approve_routes", {method: "POST", body: {routes: inputs.filter(function (input) { return input.checked; }).map(function (input) { return input.value; })}});await reload(t("Approved routes saved.")); }
         catch (error) { ui.message(error.message, true);save.disabled = false; }
       });content.appendChild(form);
     }
@@ -487,15 +502,15 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       if (sort === "lastSeen") return (Date.parse(b.lastSeen) || 0) - (Date.parse(a.lastSeen) || 0);
       return nodeName(a).localeCompare(nodeName(b), undefined, {numeric: true, sensitivity: "base"});
     });
-    $("group-users").setAttribute("aria-pressed", String(grouped));$("device-count").textContent = filtered.length + " of " + nodes.length + " machines · " + filtered.filter(function (node) { return node.online; }).length + " online";$("devices").replaceChildren();
-    if (!filtered.length) { $("devices").appendChild(ui.element("p", "pkg-empty", nodes.length ? "No machines match these filters." : "Create an enrollment key to connect your first machine."));return; }
+    $("group-users").setAttribute("aria-pressed", String(grouped));$("device-count").textContent = ui.n(nodes.length, "{shown} of {count} machines · {online} online", "{shown} of {count} machines · {online} online", {shown: filtered.length, online: filtered.filter(function (node) { return node.online; }).length});$("devices").replaceChildren();
+    if (!filtered.length) { $("devices").appendChild(ui.element("p", "pkg-empty", nodes.length ? t("No machines match these filters.") : t("Create an enrollment key to connect your first machine.")));return; }
     if (!grouped) { filtered.forEach(function (node) { $("devices").appendChild(device(node)); });return; }
     var groups = new Map();filtered.forEach(function (node) { var id = userId(node);if (!groups.has(id)) groups.set(id, {name: userName(node), nodes: []});groups.get(id).nodes.push(node); });
     Array.from(groups.entries()).sort(function (a, b) { return a[1].name.localeCompare(b[1].name, undefined, {sensitivity: "base"}); }).forEach(function (entry) {
       var id = entry[0], group = entry[1], details = ui.element("details", "pkg-device-group");details.dataset.groupUserId = id;details.open = Boolean(query) || !collapsed.has(id);
       var summary = ui.element("summary"), title = ui.element("span", "pkg-entry-name", group.name);summary.appendChild(title);
       summary.addEventListener("click", function () { if (query) return;if (details.open) collapsed.add(id);else collapsed.delete(id);ui.remember("headscale-package-collapsed-users", JSON.stringify(Array.from(collapsed))); });
-      summary.appendChild(ui.element("span", "pkg-entry-meta", group.nodes.length + " machines · " + group.nodes.filter(function (node) { return node.online; }).length + " online"));details.appendChild(summary);
+      summary.appendChild(ui.element("span", "pkg-entry-meta", ui.n(group.nodes.length, "{count} machines · {online} online", "{count} machines · {online} online", {online: group.nodes.filter(function (node) { return node.online; }).length})));details.appendChild(summary);
       group.nodes.forEach(function (node) { details.appendChild(device(node)); });$("devices").appendChild(details);
     });
   }
@@ -507,18 +522,18 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       if (!loaded || $("message").textContent.includes(outdated)) ui.message("");
       nodes = data[0].nodes || [];users = data[1].users || [];loaded = true;stale = false;
       var previous = $("device-user").value || page.url.searchParams.get("user") || "";
-      $("device-user").replaceChildren(new Option("All users", ""));$("register-user").replaceChildren();
+      $("device-user").replaceChildren(new Option(t("All users"), ""));$("register-user").replaceChildren();
       users.forEach(function (user) { $("device-user").appendChild(new Option(ui.userName(user), String(user.id))); });
       var manualUsers = users.filter(manualUser);
       manualUsers.forEach(function (user) { $("register-user").appendChild(new Option(ui.userName(user), String(user.id))); });
-      if (!manualUsers.length) $("register-user").appendChild(new Option("No local users", ""));
-      if (nodes.some(function (node) { return userId(node) === "tagged"; })) $("device-user").appendChild(new Option("Tagged machines", "tagged"));
-      if (nodes.some(function (node) { return userId(node) === "none"; })) $("device-user").appendChild(new Option("Unassigned machines", "none"));
+      if (!manualUsers.length) $("register-user").appendChild(new Option(t("No local users"), ""));
+      if (nodes.some(function (node) { return userId(node) === "tagged"; })) $("device-user").appendChild(new Option(t("Tagged machines"), "tagged"));
+      if (nodes.some(function (node) { return userId(node) === "none"; })) $("device-user").appendChild(new Option(t("Unassigned machines"), "none"));
       $("device-user").value = previous;$("register-submit").disabled = !manualUsers.length;render();
     } catch (error) {
       if (version !== loading) return;
       stale = loaded;ui.message(loaded ? outdated + " " + error.message : error.message, true);
-      if (!loaded) $("devices").replaceChildren(ui.element("p", "pkg-empty", "Machines could not be loaded. Try Refresh."));
+      if (!loaded) $("devices").replaceChildren(ui.element("p", "pkg-empty", t("Machines could not be loaded. Try Refresh.")));
     }
     finally { if (version === loading) $("refresh-devices").disabled = false; }
   }
@@ -533,8 +548,8 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     event.preventDefault();$("register-submit").disabled = true;
     try {
       var user = users.find(function (user) { return String(user.id) === $("register-user").value; });
-      if (!user || !manualUser(user)) throw new Error("Choose a local user.");
-      await ui.api("/api/v1/node/register?user=" + encodeURIComponent(user.name) + "&key=" + encodeURIComponent(ui.registrationCode($("registration-key").value)), {method: "POST"});$("registration-key").value = "";await reload("Machine registered.");
+      if (!user || !manualUser(user)) throw new Error(t("Choose a local user."));
+      await ui.api("/api/v1/node/register?user=" + encodeURIComponent(user.name) + "&key=" + encodeURIComponent(ui.registrationCode($("registration-key").value)), {method: "POST"});$("registration-key").value = "";await reload(t("Machine registered."));
     }
     catch (error) { ui.message(error.message, true); }
     finally { $("register-submit").disabled = !users.some(manualUser); }
