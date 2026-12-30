@@ -236,6 +236,8 @@ EOF
 fi
 
 if [ -f "${CONFIG_PATH}" ]; then
+  # It may hold an OIDC client secret.
+  chmod 600 "${CONFIG_PATH}" || true
   migrate_trusted_proxies
   python3 /app/code/derp_config.py "${CONFIG_PATH}"
 

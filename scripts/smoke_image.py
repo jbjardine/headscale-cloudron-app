@@ -97,6 +97,7 @@ def main():
         try:
             command(*arguments, args.image)
             wait_ready()
+            assert command("exec", name, "stat", "-c", "%a", "/app/data/config.yaml").strip() == "600", "config.yaml may hold a secret"
             first = api("POST", "/web/api/v1/user", {"name": "smoke-first"})["user"]["id"]
             second = api("POST", "/web/api/v1/user", {"name": "smoke-second"})["user"]["id"]
             expiration = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)).isoformat()

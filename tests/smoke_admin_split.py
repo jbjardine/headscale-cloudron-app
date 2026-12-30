@@ -98,6 +98,23 @@ for path in ("/health", "/key?v=148"):
            "-c", probe, json.dumps([host, requests]))
 
 
+CONSOLE_VARIANTS = (
+    "/WEB", "/WEB/", "/Web/users.html", "/WEB/api/v1/user", "/%57EB/api/v1/user", "/%77eb/api/v1/user",
+    "//web/", "//WEB/api/v1/user", "/./web/", "/foo/../web/", "/foo/../WEB/api/v1/user",
+    "/web/../WEB/api/v1/user", "/web/x/../../WEB/", "/web/%2e%2e/WEB/", "/web/.%2E/WEB/api/v1/user",
+    "/web%2fapi/v1/user", "/%2fweb/", "/WEB?x=/web/", "/WEB/config.js",
+)
+
+
+def check_console_paths(port):
+    """Cloudron protects exactly /web, so no other spelling may serve the console."""
+    for path in CONSOLE_VARIANTS:
+        assert_eq(request(port, path)[0], 404, "other console path " + path)
+    for path in ("/web", "/web/", "/web/?next=../x", "/web/users.html", "/web/config.js", "/web/api/v1/user",
+                 "/web/api/v1/preauthkey?user=1"):
+        assert_eq(request(port, path)[0], 200, "console path " + path)
+
+
 def main():
     coord_port, admin_port = free_port(), free_port()
     while admin_port == coord_port: admin_port = free_port()
@@ -118,13 +135,14 @@ def main():
             raise AssertionError("legacy native API did not reach Headscale authentication")
         check_device_endpoint(coord_port)
         check_neighbor(ID)
+        check_console_paths(coord_port)
         print("Legacy: console present behind the proxy only; native API still authenticated", flush=True)
 
         write(COORD, "admin-relay-secret", SECRET + "\n", private=True)
         write(COORD, "admin-split.json", json.dumps({"adminOrigin": admin_origin}))
         docker("restart", COORD)
         ready(coord_port, COORD)
-        for path in ("/web", "/web/", "/w%65b/api/v1/user", "/web%2fapi/v1/user",
+        for path in CONSOLE_VARIANTS + ("/web", "/web/", "/w%65b/api/v1/user", "/web%2fapi/v1/user",
                      "/foo/../web/", "/api/v1/user", "/%61pi/v1/user", "/api%2fv1/user"):
             assert_eq(request(coord_port, path)[0], 404, "blocked public " + path)
         check_device_endpoint(coord_port)

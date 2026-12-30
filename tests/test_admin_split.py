@@ -185,6 +185,16 @@ class SplitTests(unittest.TestCase):
         headers = self.auth(**{relay.SECRET_HEADER: "client-supplied-bogus-secret"})
         self.assertEqual(self.request(self.admin, "/web/api/v1/user", headers=headers)[0], 200)
 
+    def test_only_package_settings_get_the_long_timeout(self):
+        # Checks, change and rollback in derp_settings.py and ip_versions.py.
+        self.assertGreater(relay.PACKAGE_TIMEOUT, 30 + 45 + 60 + 60)
+        for path, timeout in (("/web/api/v1/user", relay.FORWARD_TIMEOUT), ("/web/api/v1/package/info", relay.PACKAGE_TIMEOUT)):
+            with self.subTest(path=path), patch.object(relay.http.client, "HTTPConnection", side_effect=OSError) as connect:
+                handler = relay.RelayHandler.__new__(relay.RelayHandler)
+                handler.path = path
+                self.assertRaises(OSError, handler.forward, ("127.0.0.1", 1), {}, None)
+                self.assertEqual(connect.call_args.kwargs["timeout"], timeout)
+
     def test_configuration_rejects_bad_secret_or_same_origin(self):
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / "split.json"
