@@ -245,6 +245,10 @@ async function main() {
     }
     assert.equal(new Set(visited).size, 4, 'Arrow keys must move through the list: ' + visited.join(', '));
     await capture('policy-keyboard-pick');
+    await dialog.getByRole('button', {name: 'Save to draft', exact: true}).click();
+    await dialog.getByText(/^Press Add to include/).waitFor();
+    assert.equal(await chips.count(), 0, 'Saving must not add a choice that was only browsed');
+    await machinesPicker.focus();
     while (await machinesPicker.evaluate(node => node.selectedOptions[0].text) !== 'policy-laptop') await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     assert.deepEqual(await chips.locator('span').allInnerTexts(), ['policy-laptop']);

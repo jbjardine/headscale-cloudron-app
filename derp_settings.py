@@ -110,6 +110,43 @@ def headscale_accepts(path, binary="/usr/local/bin/headscale"):
         return False
 
 
+# Caddy, the UI API proxy, the console relay and Caddy's private console port.
+PACKAGE_PORTS = frozenset((8080, 8090, 8091, 8092))
+
+
+def _port(value):
+    host, separator, port = str(value).rpartition(":")
+    if not separator or not (port.isascii() and port.isdigit()) or int(port) > 65535 or (":" in host and host[:1] != "["):
+        raise ValueError("invalid listener address")
+    return int(port)
+
+
+def listener_problem(config, api_port):
+    """Name a listener that would stop Headscale when it starts.
+
+    configtest does not open the listeners, so it accepts these addresses.
+    """
+    used = set(PACKAGE_PORTS)
+    for name in ("listen_addr", "metrics_listen_addr", "grpc_listen_addr"):
+        value = config.get(name)
+        if value in (None, "") and name != "listen_addr":
+            continue  # Disabled, or Headscale's own default.
+        try:
+            port = _port(value)
+        except ValueError:
+            return name
+        if port in used or (name == "listen_addr" and port != api_port):
+            return name
+        used.add(port)
+    server = (config.get("derp") or {}).get("server") or {}
+    if server.get("enabled"):
+        try:
+            _port(server.get("stun_listen_addr"))
+        except ValueError:
+            return "stun_listen_addr"
+    return None
+
+
 class ConfigManager(PolicyManager):
     """Change Headscale's configuration file and restart it, or put it back.
 
@@ -120,9 +157,22 @@ class ConfigManager(PolicyManager):
     def __init__(self, api, accepts=headscale_accepts, **options):
         super().__init__(api, **options)
         self.accepts = accepts
+        # Left behind when the app stops during a check. They hold every secret
+        # of config.yaml.
+        for leftover in self.config_path.parent.glob(".config-check-*.yaml"):
+            leftover.unlink(missing_ok=True)
+
+    def _listeners(self, document):
+        """Return the name of a listener setting that Headscale could not use."""
 
     def _check(self, raw, candidate):
         """Refuse a restart that Headscale would not survive, before stopping it."""
+        for content in (raw, candidate):
+            name = self._listeners(yaml.safe_load(content))
+            if name:
+                raise SettingsError(503, "Nothing was changed: " + name + " in config.yaml is not usable or is taken by "
+                                         "another part of this app, so Headscale would not start again. Correct it in "
+                                         "the app's terminal")
         # Rolling back to a file that is already broken would leave no server.
         if not self.accepts(self.config_path):
             raise SettingsError(503, "Nothing was changed: Headscale would not start again with the current config.yaml. "
@@ -220,6 +270,9 @@ class RelayManager(ConfigManager):
         self.stun_port = derp_config.public_stun_port(os.environ if environment is None else environment)
         self.map_path = map_path
         self.fetch = fetch
+
+    def _listeners(self, document):
+        return listener_problem(document, urllib.parse.urlsplit(self.api_url).port)
 
     def _running(self, timeout=2):
         """Whether the running server has a relay, whatever the file says."""

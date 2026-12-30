@@ -19,6 +19,7 @@ from policy_settings import SettingsError
 
 CONFIG = """# Operator notes stay here.
 server_url: https://headscale.example.org
+listen_addr: 127.0.0.1:1
 derp:
   server:
     enabled: false   # relay
@@ -161,6 +162,30 @@ class RelayManagerTests(unittest.TestCase):
         self.assertFalse(state["enabled"] or state["running"])
         self.assertEqual(self.config()["derp"]["paths"], [])
         self.assertTrue(self.config()["derp"]["server"]["automatically_add_embedded_derp_region"])
+
+    def test_unusable_listener_is_refused_before_the_restart(self):
+        for name, line in (("listen_addr", "listen_addr: 127.0.0.1:8080"), ("listen_addr", "listen_addr: nonsense"),
+                           ("metrics_listen_addr", "metrics_listen_addr: 127.0.0.1:8080"),
+                           ("grpc_listen_addr", "metrics_listen_addr: :9090\ngrpc_listen_addr: :9090")):
+            text = CONFIG if name == "listen_addr" else CONFIG + line + "\n"
+            if name == "listen_addr":
+                text = CONFIG.replace("listen_addr: 127.0.0.1:1", line, 1)
+            self.path.write_text(text)
+            with self.subTest(line=line):
+                self.refused(503, "Nothing was changed: " + name, enabled=True)
+        self.path.write_text(CONFIG.replace("0.0.0.0:3478", "0.0.0.0:99999"))
+        self.refused(503, "Nothing was changed: stun_listen_addr", enabled=True)
+
+    def test_usual_listeners_are_accepted(self):
+        self.path.write_text(CONFIG + 'metrics_listen_addr: ""\ngrpc_listen_addr: "[::1]:50443"\n')
+        self.assertTrue(self.save(enabled=True)["running"])
+
+    def test_leftover_check_file_is_removed_at_start(self):
+        leftover = self.path.with_name(".config-check-abc.yaml")
+        leftover.write_text("oidc: {client_secret: example}")
+        self.make({"CLOUDRON": "1"})
+        self.assertFalse(leftover.exists())
+        self.assertTrue(self.path.exists())
 
     def test_port_switched_off_in_cloudron(self):
         manager = self.make({"CLOUDRON": "1"})

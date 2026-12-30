@@ -256,12 +256,20 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       if (/^(Arrow|Page|Home$|End$)/.test(event.key) || (event.key.length === 1 && event.key !== " ")) browsing = true;
     });
     select.addEventListener("change", function () {
+      feedback.hidden = true;
       if (portBox) { port.setCustomValidity("");portBox.hidden = !needsPort(); }
       add.hidden = !browsing || !select.value || needsPort();
       if (!browsing && !needsPort()) finish();
     });
     data.element.addEventListener("input", render);render();
-    data.finish = finish;
+    data.finish = function () {
+      // An option reached with the arrow keys was only looked at.
+      if (browsing && select.value && !needsPort()) {
+        feedback.textContent = "Press Add to include “" + select.selectedOptions[0].text + "”, or set the list back to “" + select.options[0].text + "”.";
+        feedback.hidden = false;select.focus();var error = new Error(feedback.textContent);error.inField = true;throw error;
+      }
+      finish();
+    };
     data.requireChoice = function () {
       feedback.textContent = settings.requiredMessage;feedback.hidden = false;
       select.setAttribute("aria-invalid", "true");select.focus();
