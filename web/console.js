@@ -45,7 +45,7 @@ window.HeadscalePackage.register("console", function (ui, page) {
     $("connecting-text").textContent = "Connected. This app is restarting as the console…";
     for (var attempt = 0; attempt < 40; attempt++) {
       await new Promise(function (resolve) { setTimeout(resolve, 1500); });
-      try { if ((await ui.api(api)).viaConsole) { leave("/web/console.html");return; } }
+      try { if ((await ui.api(api)).viaConsole) { window.location.replace("/web/console.html");return; } }
       catch (_) { /* The app is restarting. */ }
     }
     $("connecting-text").textContent = "This is taking longer than expected. Reload this page in a moment.";

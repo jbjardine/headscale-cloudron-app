@@ -9,19 +9,27 @@ Headscale connects your computers, phones and servers in a private VPN that you 
 ## Decide who reaches what
 
 - Limit access to chosen devices and ports with groups and access rules.
+- Allow access between two machines with one choice for IPv4 and IPv6. Each device takes one line in the list of rules.
 - Choose who may open Tailscale SSH sessions, and with which system accounts.
 - Approve subnet routes (access to a local network) and exit nodes (internet access through another device) before they are used.
 - Review policy changes before applying them, and restore the previous version if needed.
 
+## Manage devices and addresses
+
+- Move a machine to another user. It signs in again and gets a new address; the console helps you carry over its routes and name.
+- Turn off VPN IPv4 for everyone, a user, a group, a tag or one machine, for example when a `100.x` address conflicts with another network.
+- Or give up IPv6 for the whole network. The IPv6 addresses are saved, so you can restore them later.
+
 ## Administer it from Cloudron
 
 - Cloudron sign-in protects the console. Everyone allowed to open the app can administer the network, so allow administrators only.
+- To put the console behind the Cloudron VPN (Cloudron 10 or later), install this app twice: one app serves the devices, the other becomes the console.
 - The database, configuration and keys are part of Cloudron backups.
 
 ## Optional parts, off by default
 
 - Tailscale gateway: forward selected TCP ports from an official Tailscale network to your Headscale machines.
-- DERP relay: run your own relay for devices that cannot connect directly. By default, they use Tailscale's public relays.
+- DERP relay: run your own relay for devices that cannot connect directly. Turn it on in Settings, which checks the change and puts the previous configuration back if Headscale does not restart. By default, devices use Tailscale's public relays.
 
 ## Good to know
 

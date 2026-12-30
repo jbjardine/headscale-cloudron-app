@@ -35,7 +35,7 @@
   "postInstallMessage": "file://POSTINSTALL.md",
   "checklist": {
     "limit-console-access": {
-      "message": "Everyone allowed to open this app can administer the network. In the app's access control settings, allow administrators only. Leave **Require VPN** off so that devices can connect, unless this app is only the console of another Headscale app."
+      "message": "Everyone allowed to open this app can administer the network. In the app's access control settings, allow administrators only. Leave **Require VPN** (Cloudron 10 or later) off so that devices can connect, unless this app is only the console of another Headscale app."
     },
     "review-access-rules": {
       "message": "All devices can reach each other until you add access rules. Open **Access policy** to add the first rule, or keep the default."

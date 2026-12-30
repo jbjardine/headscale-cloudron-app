@@ -12,10 +12,10 @@
 
     <div id="view-single" hidden>
       <section class="pkg-card"><h2>Use a second Headscale app as the console</h2>
-        <p>Cloudron's <b>Require VPN</b> setting covers a whole app. With two apps, only the console is behind the VPN.</p>
+        <p>Cloudron's <b>Require VPN</b> setting covers a whole app. With two apps, only the console is behind the VPN. That setting needs Cloudron 10.</p>
         <ol>
           <li>Update your main Headscale to the latest version.</li>
-          <li>Install Headscale a second time from the same catalog, on its own address.</li>
+          <li>Install Headscale a second time from the same catalog, on its own address. Turn its DERP STUN Port off: only the main app uses it.</li>
           <li>In that new app, open <b>Settings → Separate console</b>.</li>
           <li>Enter the address of your main Headscale there, then approve the connection.</li>
         </ol>
@@ -56,9 +56,9 @@
     <section id="view-separated" class="pkg-card" hidden><h2>This app is the only console</h2>
       <p>Your devices keep using <b class="main-origin"></b>.</p>
       <h3>Require the VPN</h3>
-      <p>Connect this device to the Cloudron VPN first, or this page will stop opening. Then, in the Cloudron dashboard, open the settings of <b>this</b> app and select <b>Require VPN</b>. Leave it off for your main Headscale, or devices will not connect. Headscale cannot check this setting for you.</p>
+      <p>Connect this device to the Cloudron VPN first, or this page will stop opening. Then, in the Cloudron dashboard, set up <b>Network → VPN protection</b>, open <b>Access control</b> in the settings of <b>this</b> app and select <b>Require VPN</b>. Leave it off for your main Headscale, or devices will not connect. Headscale cannot check this setting for you.</p>
       <h3>Go back to one app</h3>
-      <p>The console returns to <b class="main-origin"></b>, and this app becomes an empty Headscale that you can uninstall from Cloudron.</p>
+      <p>The console returns to <b class="main-origin"></b>, protected by Cloudron sign-in. You can then uninstall this app from Cloudron, or open it again and choose <b>Disconnect</b> to turn it back into an empty Headscale.</p>
       <div class="pkg-actions"><button class="pkg-button undo" type="button">Return to one app</button></div>
     </section>
   </main>

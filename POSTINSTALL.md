@@ -8,3 +8,5 @@ Connect a first Linux or Windows computer:
 6. Check that the computer is **Online** in **Devices**.
 
 To let people enroll their own devices by signing in, configure OIDC in `/app/data/config.yaml` and limit who may enroll. They only need the server address `$CLOUDRON-APP-ORIGIN`, not access to the console. See the [setup notes](https://github.com/jbjardine/headscale-cloudron-app#add-a-machine).
+
+If you installed this app to be the console of another Headscale app, skip these steps and open **Settings → Separate console** instead. See [how to put the console behind the Cloudron VPN](https://github.com/jbjardine/headscale-cloudron-app#put-the-console-behind-the-cloudron-vpn).

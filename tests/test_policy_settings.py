@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 from unittest.mock import Mock, patch
 
+from ip_versions import CHANGE_TIMEOUT
 from policy_settings import PolicyManager, RouteManager, SettingsError, _checked_pidfd, safe_json_loads
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -486,8 +487,7 @@ class SupervisorTests(unittest.TestCase):
         config.read(ROOT / "supervisord.conf")
         retries = config.getint("program:headscale", "startretries")
         self.assertEqual(config.get("program:headscale", "autorestart"), "true")
-        self.assertEqual(retries, 12)
-        self.assertGreater(sum(range(1, retries + 1)), 60)
+        self.assertGreater(sum(range(1, retries + 1)), 2 * CHANGE_TIMEOUT)
 
 
 class LegacyMigrationTests(unittest.TestCase):

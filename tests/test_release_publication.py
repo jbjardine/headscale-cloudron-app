@@ -229,7 +229,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn('write', workflow['permissions'].values(), name)
             for job, definition in workflow['jobs'].items():
                 writes = {scope for scope, level in definition.get('permissions', {}).items() if level == 'write'}
-                expected = {('release.yml', 'publish'): {'contents', 'packages'}, ('release.yml', 'report-failure'): {'issues'}}
+                expected = {('release.yml', 'publish'): {'contents', 'packages'}, ('release.yml', 'report-failure'): {'issues'},
+                            ('autopublish-upstream.yml', 'report-failure'): {'issues'}}
                 self.assertEqual(writes, expected.get((name, job), set()))
         self.assertIn('validate-and-build', self.workflows['release.yml']['jobs']['publish']['needs'])
 

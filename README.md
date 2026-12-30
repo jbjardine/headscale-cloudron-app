@@ -10,9 +10,12 @@ Headscale connects your computers, phones and servers in a private VPN that you 
 
 - **Connect devices.** A guide shows the server address or the command for each phone or computer. Servers and scripts can use single-use, reusable or temporary-machine keys.
 - **Decide who reaches what.** Groups, access rules and Tailscale SSH rules are reviewed before you apply them, and the previous version can be restored.
+- **Allow access between machines.** One choice covers IPv4 and IPv6, and rules show one line per device.
 - **Approve routes.** Subnet routes and exit nodes stay unused until you accept them.
-- **Administer it from Cloudron.** Cloudron sign-in protects the console, and the database, configuration and keys are part of Cloudron backups.
-- **Add optional parts.** A [TCP gateway](#optional-tailscale-gateway) from an official Tailscale network and an embedded [DERP relay](#embedded-derp-and-stun) are included and off by default.
+- **Choose IP versions.** Turn off VPN IPv4 for a user, a group, a tag or a machine, or [use IPv4 only](#ipv4-only) on the whole network and keep the IPv6 addresses for later.
+- **Move a machine to another user.** The machine signs in again, and the console helps you carry over its routes and name.
+- **Administer it from Cloudron.** Cloudron sign-in protects the console, and the database, configuration and keys are part of Cloudron backups. With Cloudron 10 or later, you can [put the console behind the Cloudron VPN](#put-the-console-behind-the-cloudron-vpn).
+- **Add optional parts.** A [TCP gateway](#optional-tailscale-gateway) from an official Tailscale network and an embedded [DERP relay](#embedded-derp-and-stun) are included and off by default. The relay is turned on from Settings.
 
 Headscale is an independent project, not affiliated with Tailscale.
 
@@ -72,28 +75,28 @@ node scripts/render_banners.cjs
 
 Users, Devices, Connect a device, Access policy, Tailscale gateway and Settings share one navigation, layout and saved theme. Devices are grouped by user by default; search, user filtering, sorting and persistent group folding are available. Open a user to see their machines and recent active keys. Full key history is under **Advanced options** on the device connection page. Complete secrets appear only when a key is created. Settings tests the server connection without asking for a browser-side API key.
 
-### Put the console behind the Cloudron VPN
-
-Cloudron's **Require VPN** setting covers a whole app, and devices must reach Headscale without that VPN. Install this app twice to separate the two: the first app keeps serving your devices, the second one becomes the console.
-
-1. Update your main Headscale, then install Headscale a second time from the same catalog, on the same Cloudron.
-2. In the new app, open **Settings → Separate console** and enter the address of your main Headscale.
-3. Approve the connection on the main Headscale, then choose **Finish** in the new console.
-4. In the Cloudron dashboard, enable **Require VPN** on the new app only.
-
-Devices stay connected during the switch. The console on the main address closes only after you choose **Finish** in the new one, and you can return to one app from the same page. One app remains the default. See the [separate console guide](docs/console-separee.md) for access control, updates and recovery.
-
 Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode is available in the navigation. Leaving an unsaved policy draft prompts for confirmation.
 
 Open **Access policy** to manage local groups, grants, ACLs and Tailscale SSH rules. Choose who can connect, which devices they can reach and the service or system account to allow. A machine can be the source or the destination of a rule: picking it covers its IPv4 and IPv6 addresses, and an option adds the reverse rule. Rules for a user, a group or a tag already cover both IP versions. A rule for a machine stores its addresses, so review it when that machine is deleted or changes user. Policy selectors and legacy ACL creation are available under **Advanced options**. Review the draft before applying it. The editor uses the active policy file and keeps an exact copy of the previous version for restoration. Applying or restoring a policy briefly restarts Headscale. The preview also shows formatting and comment changes from saving the file as JSON. If you are switching from the default allow-all policy to explicit rules, include the management flows you rely on.
 
-Use the **IP versions** section to turn off VPN IPv4 for everyone, a user, a group, a tag or one machine, for example when a `100.x` address conflicts with another network. The machines then use their VPN IPv6 address only, and turning IPv4 back on restores the same address. Headscale has no equivalent setting for IPv6. Removing a prefix from `config.yaml` instead can reassign addresses that existing rules still name.
+Use the **IP versions** section to turn off VPN IPv4 for everyone, a user, a group, a tag or one machine, for example when a `100.x` address conflicts with another network. The machines then use their VPN IPv6 address only, and turning IPv4 back on restores the same address. The machines need a VPN IPv6 address, so this is not available on an IPv4-only network. IPv6 cannot be turned off for one user or device, only for the whole network: see [IPv4 only](#ipv4-only). Removing a prefix from `config.yaml` by hand can reassign addresses that existing rules still name.
 
 Use the **Routes** section to approve or withdraw advertised subnet routes and exit nodes. Route approvals take effect separately from policy drafts, and the policy controls which devices may use an approved route. Settings outside the editor, including automatic route approvals, are preserved.
 
-Use **Change user** on a machine in **Devices** to move it to another user. Headscale fixes the owner when a machine registers, so the machine has to sign in again: the console creates a one-hour, single-use key and shows the command to run on it. The machine gets a new entry and new VPN addresses. The console then offers to approve the same routes, delete the old entry and keep the name, and lists the rules and gateway services that still use the old address.
+Use **Change user** on a machine in **Devices** to move it to another user. Headscale fixes the owner when a machine registers, so the machine has to sign in again. The console creates a one-hour, single-use key and shows the command to run on it, or the new user signs in from the machine, which is the only way on a phone or tablet. The machine normally gets a new entry and new VPN addresses. The console then offers to approve the same routes, delete the old entry and keep the name, and lists the rules and gateway services that still use the old address.
 
 Tagged machines have their own group. In Headscale 0.29, assigning tags removes user ownership permanently; the tags dialog states this before saving.
+
+### Put the console behind the Cloudron VPN
+
+Cloudron's **Require VPN** setting needs Cloudron 10 or later. It covers a whole app, and devices must reach Headscale without that VPN. Install this app twice to separate the two: the first app keeps serving your devices, the second one becomes the console.
+
+1. Update your main Headscale, then install Headscale a second time from the same catalog, on the same Cloudron. Turn off **DERP STUN Port** for the new app: both apps ask for UDP 3479 by default, and the console does not use it.
+2. In the new app, open **Settings → Separate console**, choose **Manage the separate console** and enter the address of your main Headscale.
+3. On the main Headscale, choose **Allow**, then choose **Finish** in the new console. If the main app shows no approval screen, update it first.
+4. In the Cloudron dashboard, choose your VPN app under **Network → VPN protection**. Connect to that VPN, then enable **Access control → Require VPN** on the new app only.
+
+Devices stay connected during the switch. The console on the main address closes only after you choose **Finish** in the new one, and you can return to one app from the same page. One app remains the default. If you already use the older console app from `admin/`, it still works, but its older versions stop waiting after 30 seconds: a longer change continues, so wait and reload the page before trying again. See the [separate console guide](docs/console-separee.md) (in French) for access control, updates and recovery.
 
 ## Add a machine
 
@@ -121,7 +124,7 @@ The browser API supports administration while keeping the package's Headscale AP
 
 Cloudron 10.2 and later offer a per-app **Bot protection** setting. It is [not available for apps with Cloudron proxy authentication](https://docs.cloudron.io/apps/#bot-protection), so it does not appear for this package: `/web` and its API already require Cloudron sign-in.
 
-The coordination endpoints stay public because devices must reach them to connect and enroll. Headscale's `robots.txt` asks crawlers not to index the site. To restrict the console further, use the [separate console](docs/console-separee.md) and enable **Require VPN** on that app only. Do not enable it on the coordination app: devices need to reach it before they have a VPN connection.
+The coordination endpoints stay public because devices must reach them to connect and enroll. Headscale's `robots.txt` asks crawlers not to index the site. To restrict the console further, use the [separate console](docs/console-separee.md) and enable **Require VPN** (Cloudron 10 or later) on that app only. Do not enable it on the coordination app: devices need to reach it before they have a VPN connection.
 
 ## Optional Tailscale gateway
 
@@ -167,13 +170,13 @@ The one-hour Headscale key used internally is only for the gateway's initial reg
 
 ## IPv4 only
 
-**Settings → IPv6 addresses** gives up IPv6 for the whole tailnet. IPv6 stays on unless you change it. The option needs the SQLite database, and is refused while a rule, a policy test or a gateway service reaches a machine only by IPv6. The package saves `config.yaml`, the database and each machine's IPv6 address under `/app/data/ip-versions`, stops Headscale, clears the addresses and `prefixes.v6`, then checks that every IPv4 address is unchanged.
+**Settings → IPv6 addresses** gives up IPv6 for the whole tailnet. IPv6 stays on unless you change it. The option needs the SQLite database, and is refused while a rule or a gateway service reaches a machine only by IPv6, a policy test names an IPv6 address, or a machine has no VPN IPv4. The page lists what to correct. The package stops Headscale, saves `config.yaml`, the database and each machine's IPv6 address under `/app/data/ip-versions`, clears the addresses and `prefixes.v6`, restarts Headscale, then checks that every IPv4 address is unchanged.
 
-Turn IPv6 on again from the same card, not in `config.yaml` with `headscale nodes backfillips`: that command gives the addresses out again in machine order, so a rule that names an IPv6 address could admit another machine. The package gives each machine its former address back and new machines an address that no rule names. A change that is interrupted or fails its checks is undone before Headscale starts again.
+Turn IPv6 on again from the same card, not in `config.yaml` with `headscale nodes backfillips`: that command gives the addresses out again in machine order, so a rule that names an IPv6 address could admit another machine. The package gives each machine its former address back and new machines an address that no rule names. If a change is interrupted or fails its checks, the package puts the previous setting and addresses back at the next Headscale start.
 
 ## Embedded DERP and STUN
 
-The embedded relay remains optional. Turn it on under **Settings → Relay (DERP)**. Saving checks the configuration, keeps the previous file as `/app/data/config.yaml.previous`, restarts Headscale and restores that file if Headscale does not come back. You can also set `derp.server.enabled: true` in `/app/data/config.yaml` and restart the app; a custom DERP map is managed only there. Keep `verify_clients: true` so only machines registered with this Headscale can use the relay. HTTPS DERP traffic uses the app's normal public hostname; STUN uses the optional UDP port selected in Cloudron (3479 by default).
+The embedded relay remains optional. Turn it on under **Settings → Relay (DERP)**. Saving first checks that Headscale accepts the configuration and can load its relay maps. It then keeps the previous file as `/app/data/config.yaml.previous`, restarts Headscale and restores that file if Headscale does not come back. You can also set `derp.server.enabled: true` in `/app/data/config.yaml` and restart the app; a custom DERP map is managed only there. Keep `verify_clients: true` so only machines registered with this Headscale can use the relay. HTTPS DERP traffic uses the app's normal public hostname; STUN uses the optional UDP port selected in Cloudron (3479 by default).
 
 The package advertises Cloudron's external STUN port while keeping the container listener on 3478. It backs up the configuration before replacing the automatically generated region with a runtime map, preserves other regions and regenerates that map after each restart or port change. Explicit custom DERP maps remain under your control. Disabling the Cloudron UDP port disables STUN advertisement; HTTPS relay traffic can still work. The Settings page shows the port that Cloudron assigned when the app last started, or says that it is off and where to turn it on (**Location → Port bindings** in the app's Cloudron settings). It cannot see whether a firewall blocks the port: allow the selected UDP port in your hosting provider's firewall, and note that a domain proxied by Cloudflare does not carry it. To test both the relay and the port, run `tailscale debug derp 999` on a connected computer outside the server's network and look for “returned IPv4 STUN response”.
 
@@ -204,9 +207,9 @@ flowchart LR
 | `release.yml` | Tests that branch, then publishes it |
 | `maintain.yml` | Keeps pull requests up to date and merges minor and patch Dependabot updates, except those that edit workflows |
 
-The checks cover the Cloudron catalog, API and security regressions, tsnet forwarding, known Go vulnerabilities, key creation and SDK enrollment in the packaged image, DERP/STUN, restart persistence, desktop and mobile browser flows, and workflow lint. The image that passed them is the one pushed to GHCR, before the catalog lists it, so Cloudron never offers a version without an image. An image already listed in the catalog is never replaced. `latest` follows the newest release.
+The checks cover the Cloudron catalog, API and security regressions, tsnet forwarding, known Go vulnerabilities, key creation and SDK enrollment in the packaged image, DERP/STUN, restart persistence, the update from the last 0.29.9 package and the way back, desktop and mobile browser flows, and workflow lint. The image that passed them is the one pushed to GHCR, before the catalog lists it, so Cloudron never offers a version without an image. An image already listed in the catalog is never replaced. `latest` follows the newest release.
 
-If a release fails, an issue is opened with a link to the run. Use **Re-run failed jobs** within a day, or start `Prepare release` again. Completed steps are skipped. `Prepare release` also runs after every merge and first finishes a current version that has no GitHub release.
+If a release or a `Prepare release` run fails, an issue is opened with a link to the run. Use **Re-run failed jobs** within a day, or start `Prepare release` again. Completed steps are skipped. `Prepare release` also runs after every merge and first finishes a current version that has no GitHub release.
 
 The current package tracks:
 
@@ -237,7 +240,14 @@ node tests/browser/policy-smoke.cjs headscale-cloudron-app:check
 node tests/browser/transfer-smoke.cjs headscale-cloudron-app:check
 node tests/browser/derp-smoke.cjs headscale-cloudron-app:check
 node tests/browser/ip-versions-smoke.cjs headscale-cloudron-app:check
+docker build -t headscale-cloudron-console:check admin
+export NODE_PATH="$PWD/tests/browser/node_modules"
+COORD_IMAGE=headscale-cloudron-app:check ADMIN_IMAGE=headscale-cloudron-console:check RUN_BROWSER=1 python3 tests/smoke_admin_split.py
+COORD_IMAGE=headscale-cloudron-app:check python3 tests/smoke_console_pairing.py
+NEW_IMAGE=headscale-cloudron-app:check OLD_IMAGE=ghcr.io/jbjardine/headscale-cloudron-app:v0.29.9-2 python3 tests/smoke_upgrade.py
 ```
+
+`smoke_admin_split.py` covers the older console app in `admin/`, `smoke_console_pairing.py` two copies of this app, and `smoke_upgrade.py` an update from a published image, which `CloudronVersions.json` lists as `dockerImage`.
 
 The gateway's minimum Go version is declared in [`gateway/go.mod`](gateway/go.mod); the Docker builder supplies the toolchain. Browser tests require Node 24 and Chromium. Tests use disposable local data and coordination servers and do not enroll in your real networks. In a managed cloud workspace, follow its Docker/proxy/CA instructions; the image accepts an optional BuildKit CA secret named `proxy_ca` for verified build downloads without including that CA in the final image.
 

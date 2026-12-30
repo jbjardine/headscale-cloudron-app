@@ -38,6 +38,9 @@ const steps = {
     await page.waitForURL(second + '/web/');
     await page.goto(second + '/web/settings.html');
     await page.waitForFunction(expected => document.querySelector('#login-server').value === expected, main);
+    // Ports, files and restarts belong to the main app, not to this one.
+    await page.locator('#main-app-note', {hasText: new URL(main).host}).waitFor();
+    await shot('settings');
   },
   async undo(page) {
     await page.goto(second + '/web/console.html');

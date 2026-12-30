@@ -141,6 +141,9 @@ jobs:
       - name: Test packaged API, persistence, SDK enrollment and DERP/STUN
         run: python3 scripts/smoke_image.py --check-tsnet --check-derp --go-binary "$GITHUB_WORKSPACE/scripts/go_in_container.py" --image headscale-cloudron-app:candidate
 
+      - name: Test the update from the last 0.29.9 package and the way back
+        run: python3 tests/smoke_upgrade.py
+
       - name: Test desktop and mobile UI
         env:
           HEADSCALE_QA_DIR: ${{ runner.temp }}/headscale-ui-qa

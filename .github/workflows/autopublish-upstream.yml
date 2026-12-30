@@ -42,7 +42,9 @@ jobs:
           echo "v$version: listed=$listed released=$released"
           if [ "$listed" = true ] && [ "$released" = false ]; then
             echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          elif [ "$released" = false ] || [ "$GITHUB_EVENT_NAME" != push ]; then
+          # A leftover release branch means that this merge interrupted a weekly release.
+          elif [ "$released" = false ] || [ "$GITHUB_EVENT_NAME" != push ] ||
+               git ls-remote --exit-code origin 'refs/heads/release/catalog-v*' >/dev/null; then
             echo "update=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -87,9 +89,31 @@ jobs:
             git commit --message "Publie automatiquement $RELEASE_TAG"
             git diff --exit-code
           fi
+          # A merge during this job has its own run waiting; pushing now would cancel it.
+          git fetch origin main
+          if [ "$(git merge-base HEAD FETCH_HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "::error::Main changed. If no other run is waiting, start Prepare release again."
+            exit 1
+          fi
           # Branches left by failed releases. Deleting this version's branch
           # also makes the push below start a new run.
           git ls-remote origin 'refs/heads/release/catalog-*' | cut -f 2 |
             { grep -E '/catalog-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$' || true; } |
             while read -r branch; do git push origin --delete "$branch"; done
           git push origin "HEAD:refs/heads/release/catalog-$RELEASE_TAG"
+
+  report-failure:
+    needs: prepare
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --assignee "$GITHUB_REPOSITORY_OWNER" --title "Prepare release failed" \
+            --body "See $RUN_URL. Nothing was published. Re-run the job, or start the workflow again, then close this issue."

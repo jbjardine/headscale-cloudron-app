@@ -33,9 +33,10 @@ MOVED_HEADER = "X-Headscale-Console-Moved"
 REFUSED_HEADER = "X-Headscale-Relay-Refused"
 # A policy change can take up to a minute while Headscale restarts.
 FORWARD_TIMEOUT = 75
-# Relay and IP version changes also check the configuration first and may roll
-# back: 30 + 45 + 60 + 60 seconds at worst.
-PACKAGE_TIMEOUT = 240
+# Relay and IP version changes check the configuration twice first and may roll
+# back: 30 + 2 * 45 + 60 + 60 seconds at worst. The console app waits longer
+# than the main one, so it can pass on the answer.
+PACKAGE_TIMEOUT = {"coordination": 280, "admin": 290}
 PACKAGE_API = "/web/api/v1/package/"
 LOCAL_PAGE = "/web/console-connection"
 
@@ -424,8 +425,9 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.reply(405, "Method not allowed")
 
     def forward(self, target, headers, body, retry=True):
-        slow = self.path.startswith(PACKAGE_API)
-        connection = http.client.HTTPConnection(*target, timeout=PACKAGE_TIMEOUT if slow else FORWARD_TIMEOUT)
+        # Reads get the short limit: page reloads during a change would use up the connections.
+        slow = self.path.startswith(PACKAGE_API) and self.command not in ("GET", "HEAD")
+        connection = http.client.HTTPConnection(*target, timeout=PACKAGE_TIMEOUT[self.server.role] if slow else FORWARD_TIMEOUT)
         try:
             connection.request(self.command, self.path, body=body, headers=headers)
             response = connection.getresponse()

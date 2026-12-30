@@ -98,6 +98,10 @@ def main():
             command(*arguments, args.image)
             wait_ready()
             assert command("exec", name, "stat", "-c", "%a", "/app/data/config.yaml").strip() == "600", "config.yaml may hold a secret"
+            # 2.11.6 cuts every request with a body after 60 seconds; settings can take longer.
+            caddy = command("exec", name, "caddy", "version")
+            print("Caddy", caddy)
+            assert not caddy.lstrip("v").startswith("2.11.6"), "This Caddy interrupts long changes"
             first = api("POST", "/web/api/v1/user", {"name": "smoke-first"})["user"]["id"]
             second = api("POST", "/web/api/v1/user", {"name": "smoke-second"})["user"]["id"]
             expiration = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)).isoformat()

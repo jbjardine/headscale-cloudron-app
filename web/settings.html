@@ -22,10 +22,11 @@
         <p class="pkg-field-help">Saved for all pages in this browser.</p>
       </section>
       <section class="pkg-card"><h2>Separate console</h2>
-        <p>Move this console to a second Headscale app, which you can put behind the Cloudron VPN. Your devices still connect without it.</p>
+        <p id="separate-text">Move this console to a second Headscale app, which you can put behind the Cloudron VPN. Your devices still connect without it.</p>
         <div class="pkg-actions"><a class="pkg-button" href="/web/console.html">Manage the separate console</a></div>
       </section>
     </div>
+    <p id="main-app-note" class="pkg-note" hidden></p>
     <section class="pkg-card pkg-derp-card" aria-labelledby="relay-title">
       <h2 id="relay-title">Relay (DERP)</h2>
       <p class="pkg-muted">Devices connect directly when they can. When a network prevents it, their traffic goes through a relay, still encrypted between the devices. Tailscale’s public relays do this by default; you can also run your own here.</p>
@@ -74,7 +75,7 @@
       <div id="ipv-status" class="pkg-status" role="status">Loading IP versions…</div>
       <p id="ipv-result" class="pkg-notice" tabindex="-1" hidden></p>
       <div id="ipv-form" hidden>
-        <div id="ipv-blocking" class="pkg-note pkg-ipv-warning" hidden><p></p><ul></ul><p><a href="/web/policy.html">Open the access policy</a></p></div>
+        <div id="ipv-blocking" class="pkg-note pkg-ipv-warning" hidden><p></p><ul></ul><p><a href="/web/policy.html">Open the access policy</a> · <a href="/web/gateway.html">Open the gateway</a></p></div>
         <details id="ipv-mentions" hidden><summary></summary><ul></ul></details>
         <div class="pkg-actions"><button id="ipv-change" class="pkg-button" type="button"></button></div>
       </div>

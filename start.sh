@@ -238,6 +238,7 @@ fi
 if [ -f "${CONFIG_PATH}" ]; then
   # It may hold an OIDC client secret.
   chmod 600 "${CONFIG_PATH}" || true
+  [ ! -f "${CONFIG_PATH}.before-cloudron-derp" ] || chmod 600 "${CONFIG_PATH}.before-cloudron-derp" || true
   migrate_trusted_proxies
   python3 /app/code/derp_config.py "${CONFIG_PATH}"
 

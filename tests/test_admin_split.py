@@ -7,6 +7,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -187,11 +188,17 @@ class SplitTests(unittest.TestCase):
 
     def test_only_package_settings_get_the_long_timeout(self):
         # Checks, change and rollback in derp_settings.py and ip_versions.py.
-        self.assertGreater(relay.PACKAGE_TIMEOUT, 30 + 45 + 60 + 60)
-        for path, timeout in (("/web/api/v1/user", relay.FORWARD_TIMEOUT), ("/web/api/v1/package/info", relay.PACKAGE_TIMEOUT)):
-            with self.subTest(path=path), patch.object(relay.http.client, "HTTPConnection", side_effect=OSError) as connect:
+        main, console = relay.PACKAGE_TIMEOUT["coordination"], relay.PACKAGE_TIMEOUT["admin"]
+        self.assertGreater(main, 30 + 2 * 45 + 60 + 60)
+        self.assertGreater(console, main)
+        relay_path = "/web/api/v1/package/relay"
+        for role, method, path, timeout in (("admin", "PUT", "/web/api/v1/user", relay.FORWARD_TIMEOUT),
+                                            ("admin", "GET", relay_path, relay.FORWARD_TIMEOUT),
+                                            ("admin", "PUT", relay_path, console), ("coordination", "PUT", relay_path, main)):
+            with self.subTest(role=role, method=method, path=path), \
+                    patch.object(relay.http.client, "HTTPConnection", side_effect=OSError) as connect:
                 handler = relay.RelayHandler.__new__(relay.RelayHandler)
-                handler.path = path
+                handler.path, handler.command, handler.server = path, method, SimpleNamespace(role=role)
                 self.assertRaises(OSError, handler.forward, ("127.0.0.1", 1), {}, None)
                 self.assertEqual(connect.call_args.kwargs["timeout"], timeout)
 

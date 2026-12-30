@@ -62,8 +62,8 @@ const failures = [];
       await dialog.getByRole('button', {name: confirm, exact: true}).click();return dialog;
     };
     let dialog = await change('Use IPv4 only', 'Use IPv4 only?', 'Use IPv4 only');
-    await dialog.getByText('reload before applying').waitFor();
-    await page.keyboard.press('Escape');await dialog.waitFor({state: 'detached'});
+    await dialog.waitFor({state: 'detached'});
+    await page.locator('#ipv-result.pkg-error', {hasText: 'Nothing was saved: the configuration changed'}).waitFor();
     assert.equal(file('config.yaml'), original);
 
     dialog = await change('Use IPv4 only', 'Use IPv4 only?', 'Use IPv4 only');
@@ -92,11 +92,25 @@ const failures = [];
       }
     });
     await page.reload();await badge('IPv4 only');
+
+    // Both cards write config.yaml: neither blocks the other, and typed values stay.
+    const relayIpv4 = page.getByLabel('Public IPv4 (optional)');
+    const saveRelay = async () => {
+      await page.getByRole('button', {name: 'Save and restart Headscale'}).click();
+      const confirm = page.getByRole('dialog', {name: 'Restart Headscale?'});
+      await confirm.getByRole('button', {name: 'Save and restart', exact: true}).click();
+      await confirm.waitFor({state: 'detached', timeout: 90000});
+      await page.getByText('Relay settings saved. Headscale restarted.').waitFor();
+    };
+    await page.getByLabel('Run a relay on this server').check();await saveRelay();
+    await relayIpv4.fill('9.9.9.9');
     dialog = await change('Turn IPv6 back on', 'Turn IPv6 back on?', 'Turn IPv6 on');
     await dialog.waitFor({state: 'detached', timeout: 90000});await badge('IPv4 and IPv6');
     assert.match(file('config.yaml'), /^ {2}v6: "fd7a:115c:a1e0::\/48"$/m);
+    assert.equal(await relayIpv4.inputValue(), '9.9.9.9');await saveRelay();
+    assert.match(file('config.yaml'), /9\.9\.9\.9/);
     assert.deepEqual(failures, []);
-    console.log('IP version browser smoke passed: blocked by a rule, stale page, off, restart, on, mobile layout.');
+    console.log('IP version browser smoke passed: blocked by a rule, stale page, off, restart, relay and IPv6 in turn, on, mobile layout.');
   } finally {
     if (browser) await browser.close();
     try { docker('rm', '-f', container); } catch (_) {}

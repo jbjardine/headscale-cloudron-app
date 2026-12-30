@@ -115,6 +115,14 @@ def check_console_paths(port):
         assert_eq(request(port, path)[0], 200, "console path " + path)
 
 
+def check_no_framing(port, headers=None):
+    for path in ("/web/", "/web/settings.html", "/web/console.html"):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        connection.request("GET", path, headers=headers or {})
+        assert_eq(connection.getresponse().getheader("Content-Security-Policy"), "frame-ancestors 'none'", "framing " + path)
+        connection.close()
+
+
 def main():
     coord_port, admin_port = free_port(), free_port()
     while admin_port == coord_port: admin_port = free_port()
@@ -136,6 +144,7 @@ def main():
         check_device_endpoint(coord_port)
         check_neighbor(ID)
         check_console_paths(coord_port)
+        check_no_framing(coord_port)
         print("Legacy: console present behind the proxy only; native API still authenticated", flush=True)
 
         write(COORD, "admin-relay-secret", SECRET + "\n", private=True)
@@ -163,6 +172,7 @@ def main():
         if "Headscale" not in inside: raise AssertionError("loopback UI inaccessible")
         for path in ("/web/", "/web/api/v1/user"):
             assert_eq(request(admin_port, path, headers)[0], 200, "admin relay " + path)
+        check_no_framing(admin_port, headers)
         assert_eq(request(admin_port, "/web/api/v1/user", headers | {"Origin": "http://localhost:1"},
                           "POST", '{}')[0], 403, "foreign origin")
         assert_eq(request(admin_port, "/web/api/v1/apikey", headers | {"Origin": admin_origin},
