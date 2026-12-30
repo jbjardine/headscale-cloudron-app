@@ -89,6 +89,12 @@ Enrollment key expiration prevents new registrations. It does not disconnect reg
 
 The browser API supports administration while keeping the package's Headscale API token on the server. API-key mutations are blocked. UI mutations require the authenticated same-origin UI. `/web` and its API are protected by Cloudron `proxyAuth`; direct Docker installs need their own authentication reverse proxy.
 
+### Cloudron bot protection
+
+Cloudron 10.2 and later offer a per-app **Bot protection** setting. It is [not available for apps with Cloudron proxy authentication](https://docs.cloudron.io/apps/#bot-protection), so it does not appear for this package: `/web` and its API already require Cloudron sign-in.
+
+The coordination endpoints stay public because devices must reach them to connect and enroll. Headscale's `robots.txt` asks crawlers not to index the site. To restrict the console further, use the [separate console](docs/console-separee.md) and enable **Require VPN** on that app only. Do not enable it on the coordination app: devices need to reach it before they have a VPN connection.
+
 ## Optional Tailscale gateway
 
 Cloud platforms that accept only `tskey-auth-…` keys cannot enroll directly in a custom Headscale server. This package can bridge selected TCP services while keeping your machines on Headscale:
