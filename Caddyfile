@@ -5,10 +5,22 @@
 		not remote_ip {$HEADSCALE_CONSOLE_PEERS}
 	}
 
+	# Refuse non-canonical console paths.
+	@consoleOtherPath {
+		path /web*
+		not vars_regexp {http.request.orig_uri} "^/web(?:[/?]|$)"
+	}
+	@consoleParentPath {
+		path /web*
+		vars_regexp {http.request.orig_uri} "^[^?]*(?:[.]|%2[Ee]){2}"
+	}
+
 	# Keep this route block: outside it, Caddy sorts the handlers below ahead of
 	# the refusal.
 	route {
 		respond @consoleOutsideProxy 403
+		respond @consoleOtherPath 404
+		respond @consoleParentPath 404
 
 		redir / /web/ 302
 
