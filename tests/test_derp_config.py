@@ -44,6 +44,7 @@ class DERPConfigTests(unittest.TestCase):
         self.assertTrue(saved["derp"]["server"]["verify_clients"])
         self.assertEqual(saved["derp"]["paths"], ["/app/data/another-region.yaml", self.map])
         self.assertEqual(self.path.with_name("config.yaml.before-cloudron-derp").read_bytes(), original)
+        self.assertEqual(self.path.with_name("config.yaml.before-cloudron-derp").stat().st_mode & 0o777, 0o600)
         self.configure("41000")
         self.assertEqual(self.node()["stunport"], 41000)
         self.assertEqual(self.path.with_name("config.yaml.before-cloudron-derp").read_bytes(), original)

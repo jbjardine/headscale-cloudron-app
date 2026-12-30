@@ -156,7 +156,10 @@ class ProxyTests(unittest.TestCase):
         status, response, _ = self.request("/api/v1/package/relay", {"revision": "old"}, method="PUT")
         self.assertEqual((status, response["message"]), (409, "stale"))
         self.server.relay.save.assert_called_once_with({"revision": "old"})
-        self.assertEqual(self.request("/api/v1/package/relay", {}, method="POST")[0], 405)
+        self.server.relay.check.return_value = {"errors": {"ipv4": "wrong"}}
+        self.assertEqual(self.request("/api/v1/package/relay", {"ipv4": "x"}, method="POST")[1]["errors"], {"ipv4": "wrong"})
+        self.server.relay.check.assert_called_once_with({"ipv4": "x"})
+        self.assertEqual(self.request("/api/v1/package/relay", {}, method="DELETE")[0], 405)
         self.assertEqual(self.request("/api/v1/package/relay", {}, {"Origin": "https://foreign.test"}, method="PUT")[0], 403)
 
     def test_package_information_does_not_expose_credentials(self):

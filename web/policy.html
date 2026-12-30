@@ -11,7 +11,7 @@
     <section class="pkg-card pkg-policy-summary" aria-labelledby="policy-state-title">
       <h2 id="policy-state-title">Policy status</h2>
       <p id="policy-state" aria-live="polite">Loading policy…</p>
-      <p id="allow-all-warning" class="pkg-note" hidden>Headscale currently allows all devices to communicate by default. Adding the first access rule replaces that default with the access defined by the policy. Check administration and recovery access before applying.</p>
+      <p id="allow-all-warning" class="pkg-notice pkg-policy-warning" hidden>Every machine can currently reach every other machine. Once your first access rule is applied, only the connections in your rules are allowed and everything else between machines stops. Keep access to administration and recovery.</p>
       <div class="pkg-actions"><button id="preview-policy" class="pkg-button pkg-primary" type="button" disabled>Preview changes</button><button id="refresh-policy" class="pkg-button" type="button">Reload policy</button><button id="restore-policy" class="pkg-button" type="button" disabled>Restore previous version</button></div>
     </section>
     <nav class="pkg-policy-nav" aria-label="Policy sections"><a href="#access">Access</a><a href="#ssh">Tailscale SSH</a><a href="#ip-versions">IP versions</a><a href="#routes">Routes</a></nav>

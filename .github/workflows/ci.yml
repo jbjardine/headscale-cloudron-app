@@ -121,6 +121,8 @@ jobs:
           npx --prefix tests/browser playwright install --with-deps chromium
           node tests/browser/smoke.cjs headscale-cloudron-app:ci
           node tests/browser/policy-smoke.cjs headscale-cloudron-app:ci
+          node tests/browser/transfer-smoke.cjs headscale-cloudron-app:ci
+          node tests/browser/derp-smoke.cjs headscale-cloudron-app:ci
 
       - name: Test the separate Cloudron administration console
         env:

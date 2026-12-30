@@ -299,6 +299,8 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
                     result = self.server.routes.save(json.loads(body or b"{}"))
                 elif package_path == "/api/v1/package/relay" and self.command in ("GET", "HEAD"):
                     result = self.server.relay.public()
+                elif package_path == "/api/v1/package/relay" and self.command == "POST":
+                    result = self.server.relay.check(safe_json_loads(body or b"{}"))
                 elif package_path == "/api/v1/package/relay" and self.command == "PUT":
                     result = self.server.relay.save(safe_json_loads(body or b"{}"))
                 else:

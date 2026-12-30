@@ -23,7 +23,18 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     $("policy-state").textContent = state.conflict ? "The policy changed on the server. Your draft is retained; reload before making further changes." : state.draft === null ? (state.busy ? "Loading policy…" : "Policy unavailable.") : hasDraft() ? "Unapplied changes in this browser. Preview them before applying." : "Showing the saved policy. No changes pending.";
     $("allow-all-warning").hidden = !state.implicit;
   }
-  function changed() { state.preview = null;$("policy-preview").hidden = true;renderPolicy(); }
+  // Redrawing the lists removes the button that had focus. The returned function
+  // puts focus on the entry or section concerned once the dialog is closed.
+  function changed(selector) {
+    state.preview = null;$("policy-preview").hidden = true;renderPolicy();
+    return function () { reveal(selector && page.root.querySelector(selector), "nearest"); };
+  }
+  function reveal(node, block) {
+    if (!node || !node.isConnected) return;
+    if (!node.hasAttribute("tabindex")) node.tabIndex = -1;
+    node.scrollIntoView({block: block || "center"});node.focus({preventScroll: true});
+  }
+  function announce(text, failed) { ui.message(text, failed);reveal($("message")); }
   function failure(error, context) {
     if (error.status === 409) { state.conflict = true;state.preview = null;$("policy-preview").hidden = true;policyControls();ui.message("The active policy changed since this draft was loaded. Reload it before applying; your current draft has not been applied.", true); }
     else ui.message((context ? context + ": " : "") + error.message, true);
@@ -52,9 +63,11 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     dialog.appendChild(form);document.body.appendChild(dialog);dialog.addEventListener("close", function () { dialog.remove(); }, {once: true});
     form.addEventListener("submit", async function (event) {
       event.preventDefault();submit.disabled = true;cancel.disabled = true;error.hidden = true;inFlight = true;pending.hidden = !pendingText;
-      try { await onSubmit(values);dialog.close(); }
+      var done;
+      try { done = await onSubmit(values);dialog.close(); }
       catch (failure) { if (!failure.inField) { error.textContent = failure.message;error.hidden = false; } }
       finally { inFlight = false;pending.hidden = true;submit.disabled = false;cancel.disabled = false; }
+      if (typeof done === "function") done();
     });
     dialog.showModal();var first = form.querySelector("input:not([type=hidden]), select, textarea");(first || cancel).focus();return dialog;
   }
@@ -180,6 +193,11 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       if (!headings[name]) { headings[name] = ui.element("optgroup");headings[name].label = name;select.appendChild(headings[name]); }
       headings[name].appendChild(node);
     });
+    // Arrow keys change a closed list at once, so they only browse it. A choice
+    // made with the pointer or in the open list is added directly.
+    var browsing = false, add = button("Add", function () { finish();select.focus(); });add.hidden = true;
+    add.setAttribute("aria-label", "Add to: " + label);
+    var pickRow = ui.element("div", "pkg-policy-pick");select.replaceWith(pickRow);pickRow.append(select, add);
     var feedback = ui.element("p", "pkg-policy-field-error");feedback.id = select.id + "-error";feedback.hidden = true;
     feedback.setAttribute("role", "alert");select.setAttribute("aria-describedby", feedback.id);box.appendChild(feedback);
     var selected = ui.element("ul", "pkg-policy-selected");box.appendChild(selected);
@@ -227,13 +245,20 @@ window.HeadscalePackage.register("policy", function (ui, page) {
         });
       }
       var values = valuesFrom(data.element);additions.forEach(function (addition) { if (!values.includes(addition)) values.push(addition); });
-      data.element.value = values.join("\n");select.value = "";select.removeAttribute("aria-invalid");
+      data.element.value = values.join("\n");select.value = "";select.removeAttribute("aria-invalid");browsing = false;add.hidden = true;
       if (portBox) { port.value = "";port.setCustomValidity("");portBox.hidden = true; }
       render();
     }
+    select.addEventListener("pointerdown", function () { browsing = false; });
+    select.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && select.value && !needsPort()) { event.preventDefault();finish();return; }
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (/^(Arrow|Page|Home$|End$)/.test(event.key) || (event.key.length === 1 && event.key !== " ")) browsing = true;
+    });
     select.addEventListener("change", function () {
       if (portBox) { port.setCustomValidity("");portBox.hidden = !needsPort(); }
-      if (!needsPort()) finish();
+      add.hidden = !browsing || !select.value || needsPort();
+      if (!browsing && !needsPort()) finish();
     });
     data.element.addEventListener("input", render);render();
     data.finish = finish;
@@ -268,7 +293,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       var shortName = values.name.value.trim().replace(/^group:/, "");if (!shortName) throw new Error("Enter a group name.");var key = "group:" + shortName;
       if (!exists && state.draft.groups && own(state.draft.groups, key)) throw new Error("A group with this name already exists.");
       var out = {};setArray(out, "members", values.members, true);
-      if (!state.draft.groups) state.draft.groups = {};state.draft.groups[key] = out.members || clone(original);changed();
+      if (!state.draft.groups) state.draft.groups = {};state.draft.groups[key] = out.members || clone(original);return changed(entrySelector("groups", key));
     });
   }
   function ruleEditor(type, index) {
@@ -279,6 +304,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       var title = type === "acls" ? (exists ? "Edit ACL" : "Add ACL") : type === "ssh" ? (exists ? "Edit SSH access" : "Allow SSH access") : (exists ? "Edit access rule" : "Allow access");
       modal(title, "Save the rule, then review and apply it when you’re ready.", "Save to draft", function (body) {
         var controls = {}, ssh = type === "ssh", acl = type === "acls", advanced = advancedOptions();
+        if (!ssh && allowsAll(state.draft)) body.appendChild(ui.element("p", "pkg-notice pkg-policy-warning", LAST_OPEN));
         if (ssh || acl) { controls.action = selectField(advanced, "Sign-in requirement", "action", ssh ? [["Allow access", "accept"], ["Check identity again", "check"]] : [["Allow access", "accept"]], original.action || "accept");controls.actionInitial = controls.action.value; }
         controls.src = choiceList(body, advanced, "src", "Who can connect?", original, sourceOptions(ssh), {rawLabel: "Source selectors", requiredMessage: "Choose who can connect."});
         controls.dst = choiceList(body, advanced, "dst", "Which devices can they reach?", original, destinationOptions(ssh), {rawLabel: "Destination selectors", ports: acl ? "destination" : "", help: acl ? "One destination:port per line. For IPv6 use [address]:port." : "One device, tag or supported selector per line.", requiredMessage: "Choose which devices they can reach."});
@@ -308,8 +334,12 @@ window.HeadscalePackage.register("policy", function (ui, page) {
         var extra = Object.keys(original).filter(function (key) { return !(key in controls); });if (extra.length) advanced.appendChild(ui.element("p", "pkg-note", "Other fields remain unchanged: " + extra.join(", ") + "."));
         if (!ssh) {
           var label = ui.element("label", "pkg-check"), reverse = controls.reverse = ui.element("input");reverse.type = "checkbox";reverse.id = "policy-field-reverse";
-          label.append(reverse, document.createTextNode("Also allow the reverse direction"));
-          body.append(label, ui.element("p", "pkg-field-help", "Adds a second rule so that the destinations can also open connections to the sources, on the same services. Replies never need it."));
+          var opposites = exists ? oppositeRules(type, index) : [], single = opposites.length === 1 && opposites[0].plain ? opposites[0] : null, help = ui.element("p", "pkg-field-help");
+          controls.opposite = single;reverse.checked = Boolean(single && single.inStep);
+          label.append(reverse, document.createTextNode(single ? "Update the reverse rule too (" + ruleName(type, single.index) + ")" : "Also allow the reverse direction"));
+          if (single) help.textContent = ruleName(type, single.index) + " already allows the reverse direction: " + ruleText(type, state.draft[type][single.index]) + ". Tick this to make it match your changes. Otherwise it stays as it is.";
+          else help.textContent = (opposites.length ? opposites.map(function (item) { return ruleName(type, item.index); }).join(" and ") + " already " + (opposites.length === 1 ? "allows" : "allow") + " the reverse direction and will not change. " : "") + "Adds a second rule so that the destinations can also open connections to the sources, on the same services. Replies never need it.";
+          help.id = "policy-field-reverse-help";reverse.setAttribute("aria-describedby", help.id);body.append(label, help);
         }
         body.appendChild(advanced);
         return controls;
@@ -334,11 +364,45 @@ window.HeadscalePackage.register("policy", function (ui, page) {
         }
         if (ssh) { setArray(result, "users", controls.users, true);optionalText("checkPeriod");setArray(result, "acceptEnv", controls.acceptEnv, false); }
         var opposite = controls.reverse && controls.reverse.checked ? reverseRule(type, result) : null;
-        if (!Array.isArray(state.draft[type])) state.draft[type] = [];if (exists) state.draft[type][index] = result;else state.draft[type].push(result);
-        if (opposite && !state.draft[type].some(function (rule) { return same(rule, opposite); })) state.draft[type].push(opposite);
-        changed();
+        if (!Array.isArray(state.draft[type])) state.draft[type] = [];var position = exists ? index : state.draft[type].length;state.draft[type][position] = result;
+        if (opposite && controls.opposite) state.draft[type][controls.opposite.index] = opposite;
+        else if (opposite && !state.draft[type].some(function (rule) { return equivalent(type, rule, opposite); })) state.draft[type].push(opposite);
+        return changed(entrySelector(type, position));
       });
     } catch (error) { ui.message(error.message, true); }
+  }
+  var LAST_OPEN = "Today every machine can reach every other machine. Once you apply this, only the connections in your rules are allowed. Everything else between machines stops.";
+  function allowsAll(document) { return document.acls == null && document.grants == null; }
+  function ruleName(type, index) { return (type === "acls" ? "ACL " : type === "grants" ? "Grant " : "SSH rule ") + (index + 1); }
+  function ruleText(type, rule) {
+    if (!rule || typeof rule !== "object") return readable(rule);
+    return selectorText(rule.src, false) + " → " + selectorText(rule.dst, type === "acls") + (type === "grants" && own(rule, "ip") ? " (" + readable(rule.ip) + ")" : "");
+  }
+  function entrySelector(type, key) { return '[data-policy-entry="' + CSS.escape(type + ":" + key) + '"]'; }
+  // The two ends of a rule in one comparable form, without its ports.
+  function endpoints(type, rule) {
+    if (!rule || !Array.isArray(rule.src) || !Array.isArray(rule.dst) || rule.src.concat(rule.dst).some(function (value) { return typeof value !== "string"; })) return null;
+    function key(values) { return Array.from(new Set(values.map(function (value) { return hostAddress(value) || value; }))).sort().join("\n"); }
+    return {src: key(rule.src), dst: key(type === "acls" ? rule.dst.map(function (value) { return splitPort(value).host; }) : rule.dst)};
+  }
+  function equivalent(type, a, b) {
+    function key(rule) {
+      var ends = endpoints(type, rule);if (!ends) return JSON.stringify(rule);
+      var rest = Object.keys(rule).filter(function (name) { return name !== "src" && name !== "dst"; }).sort().map(function (name) { return [name, name === "ip" ? list(rule.ip).slice().sort() : rule[name]]; });
+      return JSON.stringify([ends, type === "acls" ? Array.from(new Set(rule.dst.map(function (value) { var part = splitPort(value);return (hostAddress(part.host) || part.host) + " " + part.ports; }))).sort() : 0, rest]);
+    }
+    return key(a) === key(b);
+  }
+  // Rules that already allow the opposite direction, whatever their ports.
+  function oppositeRules(type, index) {
+    var rule = state.draft[type][index], ends = endpoints(type, rule), known = type === "acls" ? ["action", "proto", "src", "dst"] : ["src", "dst", "ip"], mirror = null;
+    if (!ends) return [];
+    try { mirror = reverseRule(type, rule); } catch (_) { /* This rule has no automatic reverse. */ }
+    return list(state.draft[type]).map(function (other, position) {
+      var candidate = endpoints(type, other);
+      if (position === index || !candidate || candidate.src !== ends.dst || candidate.dst !== ends.src) return null;
+      return {index: position, plain: Object.keys(other).every(function (name) { return known.includes(name); }), inStep: Boolean(mirror && equivalent(type, other, mirror))};
+    }).filter(Boolean);
   }
   function reverseRule(type, rule) {
     var src = list(rule.src), dst = list(rule.dst), ports = "";
@@ -361,20 +425,45 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   function turnsOffIPv4(entry) { return Boolean(entry && typeof entry === "object" && Array.isArray(entry.attr) && entry.attr.includes(IPV4_OFF)); }
   // Only an entry that holds nothing else may have its targets changed here.
   function onlyIPv4(entry) { return Object.keys(entry).every(function (key) { return key === "target" || key === "attr"; }) && entry.attr.every(function (attr) { return attr === IPV4_OFF; }); }
+  // Find the user of a policy reference in the order Headscale uses: provider
+  // identifier first, then a single match by email or name.
+  function resolveUser(reference) {
+    var name = reference.replace(/@$/, ""), matches = [];
+    for (var i = 0;i < state.users.length;i += 1) {
+      var user = state.users[i];
+      if (user.providerId && user.providerId === name) return user;
+      if (user.email === name || user.name === name) matches.push(user);
+    }
+    return matches.length > 1 ? null : matches[0];
+  }
+  function addressBits(address) {
+    if (!address.includes(":")) return address.split(".").map(function (part) { return Number(part).toString(2).padStart(8, "0"); }).join("");
+    var halves = address.split("::"), left = halves[0] ? halves[0].split(":") : [], right = halves[1] ? halves[1].split(":") : [];
+    var middle = halves.length > 1 ? Array(8 - left.length - right.length).fill("0") : [];
+    return left.concat(middle, right).map(function (part) { return parseInt(part, 16).toString(2).padStart(16, "0"); }).join("");
+  }
+  // An OIDC reference is a URL and also contains a slash, so match networks only.
+  function network(value) {
+    var match = /^([0-9a-f:.]+)\/(\d{1,3})$/i.exec(value), address = match && hostAddress(match[1]);
+    return address ? {bits: addressBits(address), length: Number(match[2])} : null;
+  }
   function targetedNodes(targets) {
-    var found = new Set(), hosts = state.draft.hosts && typeof state.draft.hosts === "object" ? state.draft.hosts : {}, complete = true;
+    var found = new Set(), hosts = state.draft.hosts && typeof state.draft.hosts === "object" ? state.draft.hosts : {}, unclear = [];
     function add(target) {
       if (own(hosts, target)) target = String(hosts[target]);
-      if (target === "*") state.nodes.forEach(function (node) { found.add(node); });
-      else if (target === "autogroup:member" || target === "autogroup:tagged") state.nodes.forEach(function (node) { if (Boolean(list(node.tags).length) === (target === "autogroup:tagged")) found.add(node); });
-      else if (target.includes("/") && !hostAddress(target)) complete = false;
+      var address = hostAddress(target), range = address ? null : network(target), user;
+      function match(test) { state.nodes.forEach(function (node) { if (test(node)) found.add(node); }); }
+      if (target === "*") match(function () { return true; });
+      else if (address) match(function (node) { return nodeAddresses(node).includes(address); });
+      else if (range) match(function (node) { return nodeAddresses(node).map(addressBits).some(function (bits) { return bits.length === range.bits.length && bits.slice(0, range.length) === range.bits.slice(0, range.length); }); });
+      else if (target.startsWith("tag:")) match(function (node) { return list(node.tags).includes(target); });
       else if (target.startsWith("group:")) list((state.draft.groups || {})[target]).forEach(function (member) { if (!String(member).startsWith("group:")) add(String(member)); });
-      else state.nodes.forEach(function (node) {
-        var labels = list(node.tags), address = hostAddress(target);
-        if (address ? nodeAddresses(node).includes(address) : target.startsWith("tag:") ? labels.includes(target) : !labels.length && node.user && userRef(state.users.find(function (user) { return String(user.id) === String(node.user.id); }) || node.user) === target) found.add(node);
-      });
+      else if (target === "autogroup:member" || target === "autogroup:tagged") match(function (node) { return Boolean(list(node.tags).length) === (target === "autogroup:tagged"); });
+      else if (target.includes("@") && (user = resolveUser(target)) !== null) { if (user) match(function (node) { return !list(node.tags).length && node.user && String(node.user.id) === String(user.id); }); }
+      else unclear.push(target);
     }
-    list(targets).forEach(function (target) { if (typeof target === "string") add(target); });return {nodes: Array.from(found), complete: complete};
+    list(targets).forEach(function (target) { if (typeof target === "string") add(target); });
+    return {nodes: Array.from(found), unclear: Array.from(new Set(unclear))};
   }
   function ipv4OffEditor(index) {
     if (!sectionOK("nodeAttrs", "array")) { ui.message("The nodeAttrs section has an unsupported format and cannot be changed safely.", true);return; }
@@ -382,53 +471,78 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     try {
       modal(exists ? "Edit VPN IPv4 choice" : "Turn off VPN IPv4", "Save the choice, then review and apply it when you’re ready.", "Save to draft", function (body) {
         var advanced = advancedOptions();
-        var target = choiceList(body, advanced, "target", "For which machines?", original, [{label: "Everyone (all machines)", value: "*"}].concat(sourceOptions(false)), {rawLabel: "Target selectors", requiredMessage: "Choose the machines concerned."});
+        var target = choiceList(body, advanced, "target", "For which machines?", original, sourceOptions(false).concat([{label: "Everyone (all machines)", value: "*", group: "Whole network"}]), {rawLabel: "Target selectors", requiredMessage: "Choose the machines concerned."});
         body.appendChild(ui.element("p", "pkg-note", "These machines lose their 100.x address in the VPN. Other machines reach them, and they reach others, only over VPN IPv6. Saved 100.x addresses, rules and gateway services that use only their IPv4 stop working, and so do programs that do not support IPv6."));
         body.appendChild(ui.element("p", "pkg-field-help", "Their normal internet access does not change, and their internet provider does not need to offer IPv6. Approved IPv4 routes stay in place."));
         body.appendChild(advanced);return target;
       }, function (target) {
         var out = {};setArray(out, "target", target, true);var targets = out.target || clone(original.target);
-        var without = targetedNodes(targets).nodes.filter(function (node) { var addresses = nodeAddresses(node);return addresses.length && !addresses.some(function (address) { return family(address) === "IPv6"; }); });
+        if (!state.nodesLoaded) throw new Error("The machine list could not be loaded, so their IPv6 addresses cannot be checked. Reload the page and try again.");
+        var affected = targetedNodes(targets);
+        if (affected.unclear.length) throw new Error("Cannot tell which machines this covers: " + affected.unclear.join(", ") + ". Choose them from the list instead.");
+        var without = affected.nodes.filter(function (node) { var addresses = nodeAddresses(node);return addresses.length && !addresses.some(function (address) { return family(address) === "IPv6"; }); });
         if (without.length) throw new Error("No VPN IPv6 address on: " + without.map(nodeName).join(", ") + ". Without IPv4 they would leave the VPN.");
         if (!Array.isArray(state.draft.nodeAttrs)) state.draft.nodeAttrs = [];
-        if (exists) state.draft.nodeAttrs[index].target = targets;else state.draft.nodeAttrs.push({target: targets, attr: [IPV4_OFF]});changed();
+        var position = exists ? index : state.draft.nodeAttrs.length;
+        if (exists) state.draft.nodeAttrs[index].target = targets;else state.draft.nodeAttrs.push({target: targets, attr: [IPV4_OFF]});
+        return changed(entrySelector("nodeAttrs", position));
       });
     } catch (error) { ui.message(error.message, true); }
   }
   function removeIPv4Off(index) {
-    confirmAction("Turn VPN IPv4 back on?", "The machines get their 100.x address back after you preview and apply the draft, unless another entry also covers them.", "Remove from draft", function () {
+    confirmAction("Turn VPN IPv4 back on?", "The machines get their 100.x address back after you preview and apply the draft, unless another entry also covers them.", "Turn on in draft", function () {
       var entries = state.draft.nodeAttrs, entry = entries[index];
       if (onlyIPv4(entry)) entries.splice(index, 1);else entry.attr = entry.attr.filter(function (attr) { return attr !== IPV4_OFF; });
       if (!entries.length && !own(state.base, "nodeAttrs")) delete state.draft.nodeAttrs;
-      changed();
+      return changed("#ip-versions-title");
     });
   }
+  // Positions of the draft entries that the saved policy does not contain, and
+  // the number of saved entries that the draft no longer contains.
+  function draftChanges(type) {
+    var saved = list((state.base || {})[type]).slice(), added = new Set();
+    list(state.draft[type]).forEach(function (entry, index) { var match = saved.findIndex(function (candidate) { return same(candidate, entry); });if (match >= 0) saved.splice(match, 1);else added.add(index); });
+    return {added: added, removed: saved.length};
+  }
+  function heading(item, text, pending, type, key) {
+    var title = ui.element("h4", "", text);if (pending) title.append(" ", ui.element("span", "pkg-badge pkg-policy-pending", "Not applied yet"));
+    title.dataset.policyEntry = type + ":" + key;title.tabIndex = -1;item.appendChild(title);
+  }
+  function draftBar(container, types) {
+    if (types.every(function (type) { return JSON.stringify(state.base[type]) === JSON.stringify(state.draft[type]); })) return;
+    var bar = ui.element("div", "pkg-notice pkg-policy-warning pkg-policy-draft"), removed = types.reduce(function (count, type) { return count + (type === "groups" ? 0 : draftChanges(type).removed); }, 0);
+    bar.appendChild(ui.element("p", "", "This section shows your draft. Nothing changes on your network until you preview and apply it." + (removed ? " " + removed + (removed === 1 ? " saved entry is changed or removed here and still applies" : " saved entries are changed or removed here and still apply") + " until then." : "")));
+    var open = button("Preview draft", preview);open.dataset.policyEdit = "";open.disabled = state.conflict || state.busy;bar.appendChild(open);container.appendChild(bar);
+  }
+  function named(control, label) { control.setAttribute("aria-label", label);return control; }
   function renderIPv4Off() {
-    var container = $("ipv4-off-list"), others = 0;container.replaceChildren();
+    var container = $("ipv4-off-list"), others = 0, changes = draftChanges("nodeAttrs"), pending = !same(list(state.base.nodeAttrs), list(state.draft.nodeAttrs));container.replaceChildren();
     if (!sectionOK("nodeAttrs", "array")) container.appendChild(ui.element("p", "pkg-empty", "Unsupported nodeAttrs section; it is preserved and editing is disabled."));
     list(state.draft.nodeAttrs).forEach(function (entry, index) {
       if (!turnsOffIPv4(entry)) { others += 1;return; }
       var item = ui.element("div", "pkg-policy-item"), only = onlyIPv4(entry), affected = targetedNodes(entry.target);
-      item.appendChild(ui.element("h4", "", "VPN IPv4 off"));var line = ui.element("p");line.append(ui.element("strong", "", "For: "), document.createTextNode(selectorText(entry.target, false).split("; ").map(function (value) { return value === "*" ? "Everyone (all machines)" : value; }).join("; ")));item.appendChild(line);
-      if (state.nodesLoaded) fact(item, "Machines concerned now", !affected.complete ? "Not listed for an address range" : affected.nodes.length ? affected.nodes.map(nodeName) : "None");
+      heading(item, "VPN IPv4 off", changes.added.has(index), "nodeAttrs", index);var who = selectorText(entry.target, false);var line = ui.element("p");line.append(ui.element("strong", "", "For: "), document.createTextNode(selectorText(entry.target, false).split("; ").map(function (value) { return value === "*" ? "Everyone (all machines)" : value; }).join("; ")));item.appendChild(line);
+      if (state.nodesLoaded) fact(item, "Machines concerned", (affected.nodes.map(nodeName).join(", ") || "None") + (affected.unclear.length ? ". This list may be incomplete: " + affected.unclear.join(", ") + " could not be identified" : ""));
       unknownNote(item, selectorItems(list(entry.target), false));
       if (!only) item.appendChild(ui.element("p", "pkg-field-help", "This entry also holds other settings. They are kept if you turn IPv4 back on; its machines can only be changed in the policy file."));
-      var actions = ui.element("div", "pkg-actions");if (only) actions.appendChild(button("Edit", function () { ipv4OffEditor(index); }));
-      actions.appendChild(button("Turn IPv4 back on", function () { removeIPv4Off(index); }));
+      var actions = ui.element("div", "pkg-actions");if (only) actions.appendChild(named(button("Edit", function () { ipv4OffEditor(index); }), "Edit VPN IPv4 off for " + who));
+      actions.appendChild(named(button("Turn IPv4 back on", function () { removeIPv4Off(index); }), "Turn IPv4 back on for " + who));
       Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);container.appendChild(item);
     });
-    if (!container.children.length) container.appendChild(ui.element("p", "pkg-empty", "IPv4 and IPv6 are both on for every machine."));
+    if (!container.children.length) container.appendChild(ui.element("p", "pkg-empty", pending ? "In this draft, IPv4 and IPv6 are on for every machine. Not applied yet." : "IPv4 and IPv6 are both on for every machine."));
+    draftBar(container, ["nodeAttrs"]);
     $("node-attrs-kept").hidden = !others;$("node-attrs-kept").textContent = others + (others === 1 ? " other node attribute entry is" : " other node attribute entries are") + " kept unchanged.";
   }
   function removeGroup(name) {
-    confirmAction("Remove " + name + "?", "Rules that reference this group are not changed. The server will validate the draft before application.", "Remove from draft", function () { delete state.draft.groups[name];changed(); }, true);
+    confirmAction("Remove " + name + "?", "Rules that reference this group are not changed. The server will validate the draft before application.", "Remove from draft", function () { delete state.draft.groups[name];return changed("#access-title"); }, true);
   }
   function removeRule(type, index) {
-    confirmAction("Remove this rule?", "The removal only takes effect after you preview and apply the draft.", "Remove from draft", function () { state.draft[type].splice(index, 1);changed(); }, true);
+    var opposites = type === "ssh" ? [] : oppositeRules(type, index);
+    confirmAction("Remove " + ruleName(type, index) + "?", "The removal only takes effect after you preview and apply the draft." + (opposites.length ? " The reverse direction stays allowed by " + opposites.map(function (item) { return ruleName(type, item.index); }).join(" and ") + "." : ""), "Remove from draft", function () { state.draft[type].splice(index, 1);return changed(type === "ssh" ? "#ssh-title" : "#access-title"); }, true);
   }
-  function ruleCard(type, rule, index) {
-    var item = ui.element("div", "pkg-policy-item"), title = type === "acls" ? "ACL" : type === "grants" ? "Grant" : "SSH rule";
-    item.appendChild(ui.element("h4", "", title + " " + (index + 1)));
+  function ruleCard(type, rule, index, pending) {
+    var item = ui.element("div", "pkg-policy-item"), title = ruleName(type, index), full = title + ": " + ruleText(type, rule);
+    heading(item, title, pending, type, index);
     if (!rule || typeof rule !== "object" || Array.isArray(rule)) item.appendChild(ui.element("p", "", readable(rule)));
     else {
       if (rule.action) fact(item, "Action", rule.action);fact(item, "Sources", selectorText(rule.src, false));fact(item, "Destinations", selectorText(rule.dst, type === "acls"));
@@ -437,7 +551,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       if (type === "ssh") { fact(item, "System accounts", rule.users);if (own(rule, "checkPeriod")) fact(item, "Check period", rule.checkPeriod);if (own(rule, "acceptEnv")) fact(item, "Accepted environment", rule.acceptEnv); }
     }
     if (rule && typeof rule === "object") unknownNote(item, selectorItems(list(rule.src), false).concat(selectorItems(list(rule.dst), type === "acls")));
-    var actions = ui.element("div", "pkg-actions");actions.append(button("Edit", function () { ruleEditor(type, index); }), button("Remove", function () { removeRule(type, index); }, true));
+    var actions = ui.element("div", "pkg-actions");actions.append(named(button("Edit", function () { ruleEditor(type, index); }), "Edit " + full), named(button("Remove", function () { removeRule(type, index); }, true), "Remove " + full));
     Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);return item;
   }
   function renderPolicy() {
@@ -445,16 +559,17 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     var groups = $("groups"), access = $("access-rules"), ssh = $("ssh-rules");groups.replaceChildren();access.replaceChildren();ssh.replaceChildren();
     var map = state.draft.groups && typeof state.draft.groups === "object" && !Array.isArray(state.draft.groups) ? state.draft.groups : {};
     Object.keys(map).forEach(function (name) {
-      var item = ui.element("div", "pkg-policy-item");item.appendChild(ui.element("h4", "", name));fact(item, "Members", map[name]);var actions = ui.element("div", "pkg-actions");
-      actions.append(button("Edit", function () { groupEditor(name); }), button("Remove", function () { removeGroup(name); }, true));Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);groups.appendChild(item);
+      var item = ui.element("div", "pkg-policy-item");heading(item, name, !own(state.base.groups || {}, name) || !same(state.base.groups[name], map[name]), "groups", name);fact(item, "Members", map[name]);var actions = ui.element("div", "pkg-actions");
+      actions.append(named(button("Edit", function () { groupEditor(name); }), "Edit " + name), named(button("Remove", function () { removeGroup(name); }, true), "Remove " + name));Array.from(actions.children).forEach(function (b) { b.dataset.policyEdit = "";b.disabled = state.conflict || state.busy; });item.appendChild(actions);groups.appendChild(item);
     });
     if (!groups.children.length) groups.appendChild(ui.element("p", "pkg-empty", sectionOK("groups", "object") ? "No local groups." : "Unsupported groups format; the section is preserved and editing is disabled."));
-    ["grants", "acls"].forEach(function (type) { list(state.draft[type]).forEach(function (rule, index) { access.appendChild(ruleCard(type, rule, index)); }); });
+    ["grants", "acls"].forEach(function (type) { var added = draftChanges(type).added;list(state.draft[type]).forEach(function (rule, index) { access.appendChild(ruleCard(type, rule, index, added.has(index))); }); });
     if (!sectionOK("grants", "array") || !sectionOK("acls", "array")) access.appendChild(ui.element("p", "pkg-note", "An access section has an unsupported format. It is preserved and adding entries to it is disabled."));
     if (!access.children.length) access.appendChild(ui.element("p", "pkg-empty", "No explicit access rules."));
-    list(state.draft.ssh).forEach(function (rule, index) { ssh.appendChild(ruleCard("ssh", rule, index)); });
+    draftBar(access, ["groups", "grants", "acls"]);var addedSSH = draftChanges("ssh").added;
+    list(state.draft.ssh).forEach(function (rule, index) { ssh.appendChild(ruleCard("ssh", rule, index, addedSSH.has(index))); });
     if (!ssh.children.length) ssh.appendChild(ui.element("p", "pkg-empty", sectionOK("ssh", "array") ? "No Tailscale SSH rules." : "Unsupported SSH section; it is preserved and editing is disabled."));
-    renderIPv4Off();
+    draftBar(ssh, ["ssh"]);renderIPv4Off();
   }
   function describe(type, value, key) {
     if (type === "groups") return "Group " + key + " — members: " + readable(value);
@@ -492,7 +607,7 @@ window.HeadscalePackage.register("policy", function (ui, page) {
     return names;
   }
   async function preview() {
-    if (!hasDraft() || state.conflict || state.busy) return;state.busy = true;policyControls();
+    if (!hasDraft() || state.conflict || state.busy) return;state.busy = true;policyControls();var target = null;
     try {
       var candidate = clone(state.draft), revision = state.revision;
       var result = await ui.api("/api/v1/package/policy/preview", {method: "POST", body: {revision: revision, document: candidate}});
@@ -501,22 +616,24 @@ window.HeadscalePackage.register("policy", function (ui, page) {
       var wide = broadRules(candidate), wideWarning = $("wide-rule-warning");wideWarning.hidden = !wide.length;
       wideWarning.textContent = "A broad explicit rule remains (" + wide.join(", ") + "). ACLs and grants are cumulative: a narrow grant does not remove access provided by another rule. Review these rules and the server diff; this warning does not cover every broad rule.";
       var warning = $("preview-warning");warning.hidden = !result.implicitAllowAllBefore;
-      warning.textContent = result.implicitAllowAllBefore && !result.implicitAllowAllAfter ? "The implicit allow-all policy will end. Previously permitted connections are not individually listed in the diff. Confirm administration and recovery access before applying." : "The implicit allow-all policy remains in effect; devices can still communicate by default.";
-      $("policy-preview").hidden = false;$("policy-preview").scrollIntoView({behavior: "smooth", block: "start"});ui.message("Server validation passed. Review the changes before applying.");
-    } catch (error) { failure(error, "Preview failed"); }
+      var ends = result.implicitAllowAllBefore && !result.implicitAllowAllAfter;warning.className = ends ? "pkg-notice pkg-policy-warning" : "pkg-note";
+      warning.textContent = ends ? LAST_OPEN + " The list below does not name the connections that stop. Check that you keep access to administration and recovery." : "Every machine can still reach every other machine, because the policy has no access rule.";
+      $("policy-preview").hidden = false;target = $("preview-title");ui.message("Server validation passed. Review the changes before applying.");
+    } catch (error) { failure(error, "Preview failed");target = $("message"); }
     finally { state.busy = false;policyControls(); }
+    reveal(target, "start");
   }
   function apply() {
     if (!state.preview || !same(state.preview.document, state.draft) || state.conflict) return;
     confirmAction("Apply this policy?", "This saves the network and SSH policy and briefly restarts Headscale. Connections may be interrupted while the server restarts. Confirm that the preview and access to administration and recovery have been checked.", "Apply policy", async function () {
-      state.busy = true;policyControls();try { var data = await ui.api("/api/v1/package/policy", {method: "PUT", body: {revision: state.preview.revision, document: state.preview.document}});snapshot(data);ui.message("Policy saved. The saved version is shown below."); }
+      state.busy = true;policyControls();try { var data = await ui.api("/api/v1/package/policy", {method: "PUT", body: {revision: state.preview.revision, document: state.preview.document}});snapshot(data);return function () { announce("Policy applied. The saved version is shown below."); }; }
       catch (error) { failure(error, "Application failed");throw error; }finally { state.busy = false;policyControls(); }
     }, false, "Updating the policy, restarting Headscale and waiting for the health check…");
   }
   function restore() {
     if (!state.rollback || state.conflict) return;
     confirmAction("Restore the previous policy?", "This restores the previous policy file and briefly restarts Headscale. Connections may be interrupted while the server restarts. If the previous policy was more open, restoration may reopen access between devices. Check its rules and recovery access. Any draft in this browser will be discarded.", "Restore previous version", async function () {
-      state.busy = true;policyControls();try { snapshot(await ui.api("/api/v1/package/policy/restore", {method: "POST", body: {revision: state.revision}}));ui.message("Previous policy saved. The saved version is shown below."); }
+      state.busy = true;policyControls();try { snapshot(await ui.api("/api/v1/package/policy/restore", {method: "POST", body: {revision: state.revision}}));return function () { announce("Previous policy applied. The saved version is shown below."); }; }
       catch (error) { failure(error, "Restore failed");throw error; }finally { state.busy = false;policyControls(); }
     }, true, "Restoring the policy, restarting Headscale and waiting for the health check…");
   }
@@ -575,7 +692,8 @@ window.HeadscalePackage.register("policy", function (ui, page) {
   $("add-acl").addEventListener("click", function () { ruleEditor("acls", null); });$("add-ssh").addEventListener("click", function () { ruleEditor("ssh", null); });$("add-ipv4-off").addEventListener("click", function () { ipv4OffEditor(null); });
   $("preview-policy").addEventListener("click", preview);$("apply-policy").addEventListener("click", apply);$("restore-policy").addEventListener("click", restore);
   $("refresh-policy").addEventListener("click", function () {
-    if (hasDraft()) confirmAction("Discard this draft?", "Reloading replaces the local draft with the active policy.", "Discard and reload", loadPolicy, true);else loadPolicy();
+    var refocus = function () { $("refresh-policy").focus(); };
+    if (hasDraft()) confirmAction("Discard this draft?", "Reloading replaces the local draft with the active policy.", "Discard and reload", async function () { await loadPolicy();return refocus; }, true);else loadPolicy().then(refocus);
   });
   $("refresh-routes").addEventListener("click", loadRoutes);
   page.guard(hasDraft);

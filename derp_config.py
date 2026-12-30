@@ -4,7 +4,6 @@ import copy
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 from urllib.parse import urlsplit
 
@@ -150,7 +149,9 @@ def configure(path, public_port, map_path=MANAGED_MAP):
         target.write_text(runtime_map)
         backup = path.with_name(path.name + ".before-cloudron-derp")
         if updated != text and not backup.exists():
-            shutil.copy2(path, backup)
+            # config.yaml may hold an OIDC client secret.
+            with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+                handle.write(text)
     if updated != text:
         path.write_text(updated)
     return runtime_map is not None

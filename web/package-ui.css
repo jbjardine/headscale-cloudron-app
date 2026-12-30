@@ -209,11 +209,32 @@
 @media (prefers-reduced-motion: reduce) { .pkg-button { transition: none; } }
 
 .pkg-policy-selected .pkg-policy-unknown { border-style: dashed; border-color: #b75b46; }
+.pkg-shell .pkg-policy-warning, .pkg-dialog .pkg-policy-warning { background: #fdf0d5; color: #5f3f05; border-left: 4px solid #c98a1b; }
+:root[data-theme=dark] .pkg-shell .pkg-policy-warning, :root[data-theme=dark] .pkg-dialog .pkg-policy-warning { background: #463613; color: #fbe6b8; }
+.pkg-policy-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 12px 0; }
+.pkg-policy-draft p { flex: 1 1 260px; margin: 0; }
+.pkg-badge.pkg-policy-pending { background: #fdf0d5; color: #5f3f05; font-weight: 700; }
+:root[data-theme=dark] .pkg-badge.pkg-policy-pending { background: #463613; color: #fbe6b8; }
+.pkg-policy-pick { display: flex; gap: 8px; align-items: stretch; }
+.pkg-policy-pick select { flex: 1; min-width: 0; }
+.pkg-policy-pick .pkg-button { flex: none; }
+[data-policy-entry]:focus, #access-title:focus, #ssh-title:focus, #ip-versions-title:focus, #preview-title:focus { outline: 2px solid var(--pkg-accent); outline-offset: 4px; border-radius: 3px; }
 
+.pkg-shell .pkg-derp-warning { background: #fdf0d5; color: #5f3f05; border-left: 4px solid #c98a1b; }
+:root[data-theme=dark] .pkg-shell .pkg-derp-warning { background: #463613; color: #fbe6b8; }
+.pkg-derp-card input[aria-invalid=true] { border-color: #b75b46; }
+.pkg-derp-error { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: #9b3b27; }
+:root[data-theme=dark] .pkg-derp-error { color: #f3b8a8; }
+.pkg-derp-result { margin-top: 14px; }
+.pkg-derp-result:focus { outline: 2px solid var(--pkg-accent); outline-offset: 2px; }
 .pkg-derp-advanced { margin-top: 10px; }
 .pkg-derp-advanced > summary { cursor: pointer; font-weight: 700; }
 .pkg-derp-advanced > summary .pkg-muted { margin-left: 8px; font-size: 13px; font-weight: 400; }
 .pkg-transfer select { display: block; width: 100%; min-height: 44px; border: 1px solid var(--pkg-border); border-radius: 7px; padding: 10px 12px; background: var(--pkg-card); color: var(--pkg-ink); }
 .pkg-transfer select:focus { outline: 3px solid #99cdbb; outline-offset: 2px; }
 .pkg-transfer-refs { border-left: 4px solid #b75b46; padding: 2px 14px; margin: 16px 0; font-size: 14px; }
+.pkg-transfer h2:focus { outline: none; }
+.pkg-transfer-register { margin: 18px 0; }
+.pkg-transfer-register .pkg-button { margin-top: 4px; }
+.pkg-transfer-badge { margin-left: 8px; }
 .pkg-transfer-refs ul { margin: 8px 0; padding-left: 22px; overflow-wrap: anywhere; }

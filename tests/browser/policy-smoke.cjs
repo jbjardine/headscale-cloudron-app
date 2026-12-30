@@ -76,6 +76,7 @@ async function main() {
     await dialog.getByRole('button', {name: 'Save to draft'}).click();
     await page.getByRole('button', {name: 'Allow access', exact: true}).click();
     dialog = page.getByRole('dialog');
+    await dialog.getByText(/Everything else between machines stops/).waitFor();
     await dialog.getByLabel('Who can connect?', {exact: true}).selectOption('group:family');
     await dialog.getByLabel('Which devices can they reach?', {exact: true}).selectOption('demo-ha');
     await dialog.getByLabel('Which service or port?', {exact: true}).selectOption('tcp:8123');
@@ -112,7 +113,8 @@ async function main() {
 
     await page.getByRole('button', {name: 'Preview changes', exact: true}).click();
     await page.getByRole('heading', {name: 'Review policy changes', exact: true}).waitFor();
-    assert.match(await page.locator('#preview-warning').innerText(), /implicit allow-all policy will end/i);
+    await page.waitForFunction(() => document.activeElement.id === 'preview-title');
+    assert.match(await page.locator('#preview-warning').innerText(), /Everything else between machines stops/);
     assert.equal(readPolicy(), original, 'Preview modified active policy');
     await page.getByRole('button', {name: 'Confirm and apply', exact: true}).click();
     const [applied] = await Promise.all([
@@ -121,6 +123,9 @@ async function main() {
     ]);
     assert(applied.ok(), await applied.text());
     await page.getByRole('dialog').waitFor({state: 'hidden'});
+    await page.waitForFunction(() => document.activeElement.id === 'message');
+    assert.equal(await page.locator('#message').innerText(), 'Policy applied. The saved version is shown below.');
+    assert(await page.locator('#message').evaluate(node => { const box = node.getBoundingClientRect();return box.top >= 0 && box.bottom <= innerHeight; }), 'The result must be in view');
     const current = await (await request.get(api + '/package/policy')).json();
     assert.equal(current.implicitAllowAll, false);
     assert.deepEqual(current.document.groups['group:family'], [username + '@']);
@@ -229,10 +234,29 @@ async function main() {
 
     await page.getByRole('button', {name: 'Turn off VPN IPv4', exact: true}).click();
     dialog = page.getByRole('dialog');
-    await dialog.getByLabel('For which machines?', {exact: true}).selectOption({label: 'policy-laptop'});
+    const machinesPicker = dialog.getByLabel('For which machines?', {exact: true}), chips = dialog.locator('.pkg-policy-selected li');
+    assert.equal(await machinesPicker.locator('option').last().getAttribute('value'), '*', 'Everyone must come last');
+    await machinesPicker.focus();
+    const visited = [];
+    for (let step = 0; step < 4; step += 1) {
+      await page.keyboard.press('ArrowDown');
+      visited.push(await machinesPicker.evaluate(node => node.selectedOptions[0].text));
+      assert.equal(await chips.count(), 0, 'Arrow keys must not add a choice');
+    }
+    assert.equal(new Set(visited).size, 4, 'Arrow keys must move through the list: ' + visited.join(', '));
+    await capture('policy-keyboard-pick');
+    while (await machinesPicker.evaluate(node => node.selectedOptions[0].text) !== 'policy-laptop') await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await chips.locator('span').allInnerTexts(), ['policy-laptop']);
     await capture('policy-ipv4-off');
     await save();
-    await page.locator('#ipv4-off-list').getByText('For: policy-laptop', {exact: true}).waitFor();
+    const ipv4List = page.locator('#ipv4-off-list');
+    await ipv4List.getByText('For: policy-laptop', {exact: true}).waitFor();
+    await ipv4List.getByText('Not applied yet', {exact: true}).waitFor();
+    await ipv4List.getByRole('button', {name: 'Preview draft', exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.policyEntry), 'nodeAttrs:0');
+    await page.locator('#ip-versions').scrollIntoViewIfNeeded();
+    await capture('policy-draft');
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.locator('#ip-versions').scrollIntoViewIfNeeded();
@@ -258,12 +282,68 @@ async function main() {
       {action: 'accept', src: pair(nas), dst: port443(...pair(laptop))}, {action: 'accept', src: pair(laptop), dst: port443(...pair(nas))}]);
     assert.deepEqual(machineDocument.nodeAttrs, [{target: pair(laptop), attr: ['disable-ipv4']}]);
     // Turning it back on removes the section again.
-    await page.getByRole('button', {name: 'Turn IPv4 back on', exact: true}).click();
-    await page.getByRole('dialog').getByRole('button', {name: 'Remove from draft', exact: true}).click();
-    await page.getByText('IPv4 and IPv6 are both on for every machine.', {exact: true}).waitFor();
+    assert.equal(await page.getByText('Not applied yet', {exact: true}).count(), 0, 'Saved entries are not drafts');
+    await page.getByRole('button', {name: 'Turn IPv4 back on for policy-laptop', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Turn on in draft', exact: true}).click();
+    await page.getByText('In this draft, IPv4 and IPv6 are on for every machine. Not applied yet.', {exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'ip-versions-title');
     await page.getByRole('button', {name: 'Reload policy', exact: true}).click();
     await page.getByRole('dialog').getByRole('button', {name: 'Discard and reload', exact: true}).click();
     await page.locator('#ipv4-off-list').getByText('For: policy-laptop', {exact: true}).waitFor();
+
+    // Changing a rule also offers its reverse, so no wider one stays unnoticed.
+    const rules = page.locator('#access-rules');
+    await rules.getByRole('button', {name: /^Edit Grant 1: policy-laptop → policy-nas \(tcp:22\)$/}).click();
+    dialog = page.getByRole('dialog');
+    const inStep = dialog.getByLabel('Update the reverse rule too (Grant 2)', {exact: true});
+    assert(await inStep.isChecked());
+    await dialog.getByRole('button', {name: 'Remove SSH port (TCP 22)', exact: true}).click();
+    await dialog.getByLabel('Which service or port?', {exact: true}).selectOption('tcp:443');
+    await capture('policy-reverse-update');
+    await save();
+    await rules.getByRole('button', {name: 'Edit Grant 2: policy-nas → policy-laptop (tcp:443)', exact: true}).click();
+    await inStep.or(page.getByRole('dialog').getByLabel('Update the reverse rule too (Grant 1)', {exact: true})).uncheck();
+    await page.getByRole('dialog').getByRole('button', {name: 'Remove Secure web (HTTPS, port 443)', exact: true}).click();
+    await page.getByRole('dialog').getByLabel('Which service or port?', {exact: true}).selectOption('tcp:8123');
+    await save();
+    await rules.getByRole('button', {name: 'Edit Grant 1: policy-laptop → policy-nas (tcp:443)', exact: true}).click();
+    dialog = page.getByRole('dialog');
+    assert.equal(await inStep.isChecked(), false, 'A different reverse rule is not changed unless asked');
+    await dialog.getByText(/Grant 2 already allows the reverse direction: policy-nas → policy-laptop \(tcp:8123\)/).waitFor();
+    await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
+    assert.equal(await rules.getByRole('heading', {name: /^Grant /}).count(), 3, 'No extra reverse rule');
+    await page.getByRole('button', {name: 'Reload policy', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Discard and reload', exact: true}).click();
+    await rules.getByRole('button', {name: 'Edit Grant 1: policy-laptop → policy-nas (tcp:22)', exact: true}).waitFor();
+
+    // OIDC references are URLs, not networks. Stub only the directory answers.
+    const issuer = 'https://id.example.test/abc';
+    await page.route('**/web/api/v1/user', route => route.fulfill({json: {users: [
+      {id: '71', name: 'alice', email: 'alice@example.test', provider: 'oidc', providerId: issuer},
+      {id: '72', name: 'bob', email: 'bob@example.test', provider: 'oidc', providerId: 'https://id.example.test/def'}]}}));
+    await page.route('**/web/api/v1/node', route => route.fulfill({json: {nodes: [
+      {id: '81', givenName: 'alice-v4', ipAddresses: ['100.64.0.81'], user: {id: '71'}, tags: []},
+      {id: '82', givenName: 'bob-both', ipAddresses: ['100.64.1.82', 'fd7a:115c:a1e0::82'], user: {id: '72'}, tags: []}]}}));
+    await page.reload();
+    await ipv4List.getByText('Unknown machine', {exact: false}).first().waitFor();
+    const refused = /No VPN IPv6 address on: alice-v4/;
+    for (const [target, expected] of [[issuer + '@', refused], ['alice@example.test', refused], ['alice@', refused], ['100.64.0.0/24', refused],
+      ['bob@example.test', null], ['100.64.1.0/24', null], ['fd7a:115c:a1e0::/112', null]]) {
+      await page.getByRole('button', {name: 'Turn off VPN IPv4', exact: true}).click();
+      dialog = page.getByRole('dialog');
+      await dialog.locator('.pkg-policy-advanced > summary').click();
+      await dialog.getByLabel('Target selectors', {exact: true}).fill(target);
+      await save();
+      if (expected) {
+        await dialog.getByText(expected).waitFor();
+        await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
+      } else {
+        await dialog.waitFor({state: 'hidden'});
+        await ipv4List.getByText('Machines concerned: bob-both', {exact: true}).last().waitFor();
+      }
+    }
+    await page.unroute('**/web/api/v1/user');await page.unroute('**/web/api/v1/node');
+    page.once('dialog', prompt => prompt.accept());
 
     // Headscale accepts case variants. A broad legacy rule must not disappear
     // from the editor or be mistaken for the implicit default.
@@ -299,7 +379,7 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
-    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, IPv4 choice and mobile overflow.');
+    console.log('Policy browser smoke passed: navigation, group and grant, review, apply, restore, retained broad ACL, machine rules in both families, reverse rules, keyboard choices, draft markers, IPv4 choice and mobile overflow.');
   } finally {
     if (browser) await browser.close();
     try { docker('rm', '-f', '-v', container); } catch (_) {}

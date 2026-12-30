@@ -26,13 +26,18 @@
       <h2 id="relay-title">Relay (DERP)</h2>
       <p class="pkg-muted">Devices connect directly when they can. When a network prevents it, their traffic goes through a relay, still encrypted between the devices. Tailscale’s public relays do this by default; you can also run your own here.</p>
       <div id="relay-status" class="pkg-status" role="status">Loading relay settings…</div>
+      <p id="relay-result" class="pkg-notice pkg-derp-result" tabindex="-1" hidden></p>
       <form id="relay-form" hidden>
         <label class="pkg-check"><input id="relay-enabled" type="checkbox">Run a relay on this server</label>
         <div id="relay-options">
           <p id="relay-stun" class="pkg-note"></p>
+          <div id="relay-access" hidden>
+            <p id="relay-access-help" class="pkg-note pkg-derp-warning">In <code>config.yaml</code>, <code>verify_clients</code> is off: any Tailscale client on the internet can send its traffic through this relay.</p>
+            <label class="pkg-check"><input id="relay-verify" type="checkbox" aria-describedby="relay-access-help">Only accept devices registered on this server</label>
+          </div>
           <div class="pkg-inline-fields">
-            <div><label for="relay-ipv4">Public IPv4 (optional)</label><input id="relay-ipv4" autocomplete="off" spellcheck="false" aria-describedby="relay-address-help"></div>
-            <div><label for="relay-ipv6">Public IPv6 (optional)</label><input id="relay-ipv6" autocomplete="off" spellcheck="false" aria-describedby="relay-address-help"></div>
+            <div><label for="relay-ipv4">Public IPv4 (optional)</label><input id="relay-ipv4" autocomplete="off" spellcheck="false" aria-describedby="relay-ipv4-error relay-address-help"><p id="relay-ipv4-error" class="pkg-derp-error" hidden></p></div>
+            <div><label for="relay-ipv6">Public IPv6 (optional)</label><input id="relay-ipv6" autocomplete="off" spellcheck="false" aria-describedby="relay-ipv6-error relay-address-help"><p id="relay-ipv6-error" class="pkg-derp-error" hidden></p></div>
           </div>
           <p id="relay-address-help" class="pkg-field-help">The addresses of this server. They let devices reach the relay when DNS does not work.</p>
         </div>
