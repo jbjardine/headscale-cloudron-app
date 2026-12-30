@@ -56,6 +56,54 @@ const {chromium} = require('playwright');
     await page.getByLabel('Device', {exact: true}).selectOption('ios');
     assert.equal(await page.locator('#connect-address').textContent(), base);
     await capture('05-connect-device');
+    // Without a sign-in page, Headscale shows a command: finish that registration inside the guide.
+    const pendingUser = (await post('user', {name: 'browser-pending'})).user;
+    const pendingCodes = [];
+    for (const name of ['guide-command', 'guide-address', 'guide-code']) {
+      // Real codes also contain - and _, including at the end.
+      const code = 'hskey-authreq-' + crypto.randomBytes(16).toString('base64url') + '-_';
+      await post('debug/node', {user: pendingUser.name, name, key: code});pendingCodes.push(code);
+    }
+    assert((await request.delete(base + '/web/api/v1/user/' + pendingUser.id, {headers: {'X-Headscale-UI': '1'}})).ok());
+    const registrationPage = await context.newPage();
+    await registrationPage.goto(base + '/register/' + pendingCodes[0]);
+    const registrationCommand = (await registrationPage.locator('pre').textContent()).trim();await registrationPage.close();
+    assert.equal(registrationCommand, 'headscale auth register --auth-id ' + pendingCodes[0] + ' --user USERNAME');
+    const guideMessage = page.locator('#connect-register-message'), guideUser = page.getByLabel('Headscale user for this device', {exact: true});
+    const guideCode = page.getByLabel('Command from the Headscale page', {exact: true}), guideAdd = page.getByRole('button', {name: 'Add this device', exact: true});
+    await context.route('**/web/api/v1/user', route => route.fulfill({status: 503, json: {message: 'synthetic failure'}}));
+    await page.getByText('Headscale shows a command instead of a sign-in page? Paste it here', {exact: true}).click();
+    await page.getByRole('button', {name: 'Load users again', exact: true}).waitFor();
+    assert.equal(await guideAdd.isEnabled(), false);
+    assert.equal(await page.locator('#connect-address').textContent(), base, 'A failed user list broke the guide');
+    await context.unroute('**/web/api/v1/user');
+    const oidcGuideUser = async route => {
+      const response = await route.fetch();const data = await response.json();
+      data.users.push({id: '9100', name: 'managed@example.test', provider: 'oidc'});await route.fulfill({response, json: data});
+    };
+    await context.route('**/web/api/v1/user', oidcGuideUser);
+    await page.getByRole('button', {name: 'Load users again', exact: true}).click();
+    await page.waitForFunction(() => document.getElementById('connect-add')?.disabled === false);
+    assert.equal(await guideUser.locator('option[value="9100"]').count(), 0, 'The guide offered an OIDC-only account');
+    await context.unroute('**/web/api/v1/user', oidcGuideUser);
+    await guideUser.selectOption('new');
+    await guideCode.fill('headscale auth register --auth-id hskey-authreq-incomplete --user USERNAME');await guideAdd.click();
+    await guideMessage.filter({hasText: 'No complete registration code found'}).waitFor();
+    await page.getByLabel('New username', {exact: true}).fill('browser-guide');
+    for (const [name, pasted] of [['guide-command', registrationCommand], ['guide-address', base + '/register/' + pendingCodes[1]], ['guide-code', pendingCodes[2]]]) {
+      await guideCode.fill(pasted);await guideAdd.click();
+      await guideMessage.filter({hasText: name + ' was added for browser-guide.'}).waitFor();
+      assert.equal(await guideCode.inputValue(), '');
+    }
+    assert.equal(await guideMessage.getByRole('link', {name: 'View it in Devices', exact: true}).getAttribute('href'), '/web/devices.html');
+    await capture('05-connect-device-added');
+    await guideCode.fill(registrationCommand);await guideAdd.click();
+    await guideMessage.filter({hasText: 'Headscale does not recognize this code.'}).waitFor();
+    const guideNodes = (await (await request.get(base + '/web/api/v1/node')).json()).nodes.filter(node => node.user.name === 'browser-guide');
+    assert.deepEqual(guideNodes.map(node => node.givenName).sort(), ['guide-address', 'guide-code', 'guide-command']);
+    for (const node of guideNodes) assert((await request.delete(base + '/web/api/v1/node/' + node.id, {headers: {'X-Headscale-UI': '1'}})).ok());
+    assert((await request.delete(base + '/web/api/v1/user/' + guideNodes[0].user.id, {headers: {'X-Headscale-UI': '1'}})).ok());
+    await page.reload();
     await page.locator('#key-options > summary').click();
     await page.getByText('Create a user', {exact: true}).click();
     await page.getByLabel('Username', {exact: true}).fill(username);
@@ -139,7 +187,7 @@ const {chromium} = require('playwright');
         await page.getByText('Register a machine with a registration key', {exact: true}).click();
         await page.waitForFunction(() => document.getElementById('register-user').options.length > 0);
         await page.getByLabel('Headscale user', {exact: true}).selectOption(String(user.id));
-        await page.getByLabel('Registration key', {exact: true}).fill(key);
+        await page.getByLabel('Registration key', {exact: true}).fill('headscale auth register --auth-id ' + key + ' --user USERNAME');
         await page.getByRole('button', {name: 'Register machine', exact: true}).click();
         await page.getByText('Machine registered.', {exact: true}).waitFor();
         assert.equal(await page.getByLabel('Registration key', {exact: true}).inputValue(), '');
@@ -261,6 +309,35 @@ const {chromium} = require('playwright');
     await page.getByRole('dialog').getByRole('button', {name: 'Delete machine', exact: true}).click();
     await page.getByText('Machine deleted.', {exact: true}).waitFor();
     assert.equal(await disposable.count(), 0);
+    // Each address can be copied on its own.
+    const opened = page.locator('[data-node-id="' + fixtureNodes[2].id + '"]'), addresses = realNodes.find(n => n.id === fixtureNodes[2].id).ipAddresses;
+    await opened.locator('summary').click();
+    for (const address of addresses) {
+      await opened.getByRole('button', {name: 'Copy ' + address, exact: true}).click();
+      await opened.getByRole('button', {name: 'Copied ' + address, exact: true}).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), address);
+      // A second click during "Copied" must not make that text permanent.
+      await opened.getByRole('button', {name: 'Copied ' + address, exact: true}).click();
+      await opened.getByRole('button', {name: 'Copy ' + address, exact: true}).waitFor({timeout: 5000});
+    }
+    await capture('08-devices-addresses');
+    // A failed refresh keeps the last list and says so, until a refresh works.
+    const deviceNotice = page.locator('#message'), deviceCount = await page.locator('[data-node-id]').count();
+    const devicesFail = route => route.fulfill({status: 500, json: {message: 'Refresh failed on purpose'}});
+    await page.route('**/web/api/v1/node', devicesFail);
+    await page.locator('#refresh-devices').click();
+    await deviceNotice.filter({hasText: 'may be out of date. Refresh failed on purpose'}).waitFor();
+    assert.equal(await page.locator('[data-node-id]').count(), deviceCount, 'A failed refresh removed the list');
+    await opened.getByRole('button', {name: 'Expire machine', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Expire machine', exact: true}).click();
+    await page.getByText('Machine expired. The list could not be refreshed and may be out of date.', {exact: true}).waitFor();
+    await capture('08-devices-stale');
+    await page.unroute('**/web/api/v1/node', devicesFail);
+    await page.locator('#refresh-devices').click();await deviceNotice.waitFor({state: 'hidden'});
+    await page.route('**/web/api/v1/node', devicesFail);await page.reload();
+    await page.getByText('Machines could not be loaded. Try Refresh.', {exact: true}).waitFor();
+    assert.equal(await deviceNotice.textContent(), 'Refresh failed on purpose');
+    await page.unroute('**/web/api/v1/node', devicesFail);
     await page.goto(base + '/web/users.html');
     await page.getByRole('button', {name: 'New user', exact: true}).click();
     await page.getByRole('dialog').getByLabel('Username', {exact: true}).fill('disposable-user');
@@ -426,6 +503,86 @@ const {chromium} = require('playwright');
     await page.getByRole('radio', {name: 'Dark', exact: true}).check();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await page.getByRole('radio', {name: 'Light', exact: true}).check();
+    // Results stay on screen beside the control in use, on every page and however the page writes them.
+    await page.setViewportSize({width: 390, height: 500});
+    const notice = page.locator('#message'), dismiss = page.getByRole('button', {name: 'Dismiss message', exact: true});
+    const inView = () => notice.evaluate(el => { const box = el.getBoundingClientRect();return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; });
+    for (const [name, label] of pages) {
+      await page.locator('.pkg-sidebar').getByRole('link', {name: label, exact: true}).click();await ready(name);
+      if (await dismiss.isVisible()) await dismiss.click();
+      await notice.evaluate(el => { el.textContent = 'A long failure. '.repeat(150);el.className = 'pkg-notice pkg-error';el.hidden = false; });
+      await page.evaluate(() => window.scrollTo(0, document.querySelector('main').getBoundingClientRect().bottom + scrollY - innerHeight));
+      assert.equal(await inView(), true, name + ': message left the screen');
+      assert.equal(await notice.evaluate(el => { el.scrollTop = el.scrollHeight;return el.scrollTop + el.clientHeight >= el.scrollHeight - 1; }), true, name + ': the end of a long message cannot be read');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name + ': message causes horizontal overflow');
+      await dismiss.click();
+      assert.equal(await notice.isVisible(), false, name + ': message was not dismissed');
+    }
+    // A dialog cannot be closed while its request runs, so its failure is seen.
+    await page.goto(base + '/web/users.html');await ready('users');
+    await userCard.locator('summary').click();
+    const renameUser = userCard.getByRole('button', {name: 'Rename user', exact: true});
+    await renameUser.click();
+    let failRename;
+    const renameCanFail = new Promise(resolve => { failRename = resolve; });
+    await page.route('**/rename/**', async route => { await renameCanFail;await route.fulfill({status: 500, json: {message: 'Rename failed on purpose'}}); });
+    const renameStarted = page.waitForRequest('**/rename/**');
+    await page.getByRole('dialog').getByLabel('Username', {exact: true}).fill(username + '-last');
+    await page.keyboard.press('Enter');await renameStarted;
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+    assert.equal(await page.locator('dialog[open]').count(), 1, 'Escape closed a dialog during its request');
+    failRename();
+    await page.getByRole('dialog').getByText('Rename failed on purpose', {exact: true}).waitFor();
+    await page.unroute('**/rename/**');
+    await page.keyboard.press('Escape');
+    await page.locator('dialog').waitFor({state: 'detached'});
+    await renameUser.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 4));
+    await renameUser.click();
+    await page.getByRole('dialog').getByLabel('Username', {exact: true}).fill(username + '-last');
+    await page.keyboard.press('Enter');
+    await page.getByText('User renamed.', {exact: true}).waitFor();
+    await page.waitForFunction(() => document.activeElement.textContent === 'Rename user');
+    assert.equal(await renameUser.evaluate(el => el === document.activeElement), true, 'Focus did not return to the renamed user');
+    assert(await page.evaluate(() => scrollY) > 0, 'The page is too short to test the message position');
+    await page.waitForFunction(() => document.activeElement.getBoundingClientRect().top >= document.getElementById('message').getBoundingClientRect().bottom);
+    assert.equal(await inView(), true, 'The result of a rename is off screen');
+    // A failed refresh keeps the last list and says so, until a refresh works.
+    const userCount = await page.locator('[data-user-id]').count(), refreshUsers = page.locator('#refresh-users');
+    const nodesFail = route => route.fulfill({status: 500, json: {message: 'Refresh failed on purpose'}});
+    await page.route('**/web/api/v1/node', nodesFail);
+    await refreshUsers.focus();await page.keyboard.press('Enter');
+    await notice.filter({hasText: 'may be out of date. Refresh failed on purpose'}).waitFor();
+    assert.equal(await page.locator('[data-user-id]').count(), userCount, 'A failed refresh removed the list');
+    await page.waitForFunction(() => document.activeElement.id === 'refresh-users');
+    await page.unroute('**/web/api/v1/node', nodesFail);
+    await refreshUsers.click();
+    await notice.waitFor({state: 'hidden'});
+    await page.route('**/web/api/v1/node', nodesFail);
+    await page.reload();
+    await page.getByText('Users could not be loaded. Try Refresh.', {exact: true}).waitFor();
+    assert.equal(await notice.textContent(), 'Refresh failed on purpose');
+    await page.unroute('**/web/api/v1/node', nodesFail);
+    // Only real unsaved gateway edits ask before leaving.
+    const prompts = [], answerPrompt = async prompt => { prompts.push(prompt.message());await prompt.dismiss(); };
+    page.on('dialog', answerPrompt);
+    const leaveGateway = () => page.locator('.pkg-sidebar').getByRole('link', {name: 'Settings', exact: true}).click();
+    const openGateway = async () => { await page.locator('.pkg-sidebar').getByRole('link', {name: 'Tailscale gateway', exact: true}).click();await ready('gateway'); };
+    await openGateway();
+    await page.waitForResponse(response => response.url().endsWith('/api/v1/package/gateway'));
+    await leaveGateway();await ready('settings');
+    assert.deepEqual(prompts, [], 'An unchanged gateway form asked for confirmation');
+    await openGateway();
+    const connections = page.getByLabel('Maximum connections', {exact: true}), savedConnections = await connections.inputValue();
+    await connections.fill('23');await leaveGateway();
+    assert.equal(prompts.length, 1, 'Unsaved gateway settings were discarded without asking');
+    assert.match(prompts[0], /discard your unsaved changes/i);
+    assert.equal(await connections.inputValue(), '23');
+    await page.getByRole('button', {name: 'Save', exact: true}).click();
+    await page.getByText('Saved. Gateway disabled.', {exact: true}).waitFor();
+    await connections.fill(savedConnections);await connections.fill('23');
+    await leaveGateway();await ready('settings');
+    assert.equal(prompts.length, 1, 'Saved gateway settings asked for confirmation');
+    page.off('dialog', answerPrompt);
     assert.deepEqual(failures, [], 'Browser JavaScript errors');
     console.log('Browser smoke passed: real users/keys/device CRUD, registration, tags, routes, expiry, grouped devices and preferences; all six pages and themes at desktop/reported/mobile sizes; gateway save/errors and IPv6; no production VPN enrollment');
   } catch (error) {

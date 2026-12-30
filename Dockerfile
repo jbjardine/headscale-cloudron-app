@@ -51,14 +51,14 @@ RUN for f in /app/code/ui/web/*.html; do \
       fi; \
     done
 
-COPY Caddyfile Caddyfile.split supervisord.conf ui-api-proxy.py gateway_settings.py policy_settings.py CloudronManifest.json derp_config.py ui-init.sh caddy-start.sh start.sh /app/code/
+COPY Caddyfile Caddyfile.console supervisord.conf ui-api-proxy.py console_pairing.py gateway_settings.py policy_settings.py CloudronManifest.json derp_config.py derp_settings.py ip_versions.py headscale-start.sh ui-init.sh caddy-start.sh start.sh /app/code/
 COPY admin/relay.py /app/code/admin-relay.py
 COPY --from=gateway-build /out/headscale-gateway /usr/local/bin/headscale-gateway
 COPY --from=gateway-build /out/headscale-hujson /usr/local/bin/headscale-hujson
 COPY gateway/TAILSCALE-LICENSE /app/code/licenses/TAILSCALE-LICENSE
-RUN sed -i 's/\r$//' /app/code/start.sh /app/code/ui-init.sh /app/code/ui-api-proxy.py /app/code/caddy-start.sh \
+RUN sed -i 's/\r$//' /app/code/start.sh /app/code/ui-init.sh /app/code/ui-api-proxy.py /app/code/caddy-start.sh /app/code/headscale-start.sh \
     && chmod -R a+rX /app/code \
-    && chmod +x /app/code/start.sh /app/code/ui-init.sh /app/code/ui-api-proxy.py /app/code/caddy-start.sh
+    && chmod +x /app/code/start.sh /app/code/ui-init.sh /app/code/ui-api-proxy.py /app/code/caddy-start.sh /app/code/headscale-start.sh
 
 EXPOSE 8080
 EXPOSE 3478/udp

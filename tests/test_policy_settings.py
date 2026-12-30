@@ -1,5 +1,6 @@
-import configparser
 import copy
+import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,8 @@ import unittest
 import urllib.error
 from unittest.mock import Mock, patch
 
-from policy_settings import PolicyManager, RouteManager, SettingsError, _checked_pidfd, safe_json_loads
+import policy_settings
+from policy_settings import PolicyManager, RouteManager, SettingsError, _checked_pidfd, _without_addresses, safe_json_loads
 
 ROOT = Path(__file__).resolve().parents[1]
 INITIAL = b'''{
@@ -34,6 +36,7 @@ class FakeHeadscale:
         self.path = path
         self.checked = []
         self.reject = None
+        self.reason = b""
         self.nodes = [{"id": "1", "name": "router", "availableRoutes": ["192.0.2.0/24", "0.0.0.0/0", "::/0"],
                        "approvedRoutes": ["198.51.100.0/24"], "subnetRoutes": []},
                       {"id": "2", "name": "other", "approvedRoutes": ["203.0.113.0/24"]}]
@@ -49,7 +52,7 @@ class FakeHeadscale:
         if (method, path) == ("POST", "/api/v1/policy/check"):
             self.checked.append(payload["policy"])
             if self.reject and self.reject in payload["policy"]:
-                raise urllib.error.HTTPError(path, 400, "invalid", {}, None)
+                raise urllib.error.HTTPError(path, 400, "invalid", {}, io.BytesIO(self.reason))
             return {}
         if (method, path) == ("GET", "/api/v1/node"):
             return {"nodes": copy.deepcopy(self.nodes)}
@@ -75,7 +78,8 @@ class PolicyTests(unittest.TestCase):
         self.config.write_text('policy:\n  mode: file\n  path: acl.hujson\n')
         self.api = FakeHeadscale(self.path)
         self.manager = PolicyManager(self.api, str(self.config), str(self.path),
-                                     pidfd_factory=lambda: os.open(os.devnull, os.O_RDONLY))
+                                     pidfd_factory=lambda: os.open(os.devnull, os.O_RDONLY),
+                                     saved_ipv6_path=str(self.directory / "saved.json"))
         # The real Go HuJSON binary is compiled in the container; this test
         # fixture models its standardized output for the commented input.
         self.parse = patch.object(self.manager, "_parse", side_effect=self.parse_fixture)
@@ -141,6 +145,93 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(self.manager.marker_path.exists())
         self.send_signal.assert_not_called()
 
+    def rejection(self, body, code=400):
+        """The message shown when Headscale answers a policy check with this body."""
+        if isinstance(body, str):
+            body = json.dumps({"code": 3, "message": body, "details": []}).encode()
+        def refuse(*args, **kwargs):
+            raise urllib.error.HTTPError("/api/v1/policy/check", code, "invalid", {}, io.BytesIO(body))
+        with patch.object(self.manager, "api", refuse), self.assertRaises(SettingsError) as error:
+            self.manager._validate(b"{}")
+        self.assertIsNone(error.exception.__cause__)
+        return error.exception.status, str(error.exception)
+
+    def test_headscale_reason_and_hint_are_shown(self):
+        # Messages returned by Headscale 0.29.9.
+        within = 'parsing policy: parsing policy from bytes: json: cannot unmarshal JSON string into Go v2.'
+        for reason, shown, hint in (
+                ('parsing policy: group not defined in policy: "group:family"',
+                 'group not defined in policy: "group:family". ', "Create this group first"),
+                ('parsing policy: tag not found: "tag:nas"', 'tag not found: "tag:nas". ', '"tagOwners"'),
+                ('parsing policy: tag "tag:nas" not found', 'tag "tag:nas" not found. ', '"tagOwners"'),
+                ('parsing policy: host not defined in policy: "nas"',
+                 'host not defined in policy: "nas". ', "user name ending with @"),
+                ("test(s) failed:\nalice@ -> nas:443: expected ALLOWED, got DENIED\nbob@ -> nas:80: expected DENIED, got ALLOWED",
+                 "test(s) failed: alice@ -> nas:443: expected ALLOWED, got DENIED; bob@ -> nas:80: expected DENIED, got ALLOWED. ",
+                 "every test passes"),
+                (within + 'ProtocolPort within "/grants/1/ip/0": port range "99999": port number out of range',
+                 'Grant 2: port range "99999": port number out of range. ', "1 to 65535"),
+                (within + 'AliasWithPorts within "/acls/0/dst/0": dst="*:http": port range "http": invalid first integer',
+                 'ACL 1: dst="*:http": port range "http": invalid first integer. ', "1 to 65535")):
+            with self.subTest(reason=reason):
+                status, message = self.rejection(reason)
+                self.assertEqual(status, 400)
+                self.assertTrue(message.startswith("Headscale rejected the policy: " + shown), message)
+                self.assertIn(hint, message)
+        self.assertEqual(self.rejection('parsing policy: unknown field: "foo"')[1],
+                         'Headscale rejected the policy: unknown field: "foo".')
+        self.assertEqual(self.rejection('parsing policy: multiple errors:\n\tunknown a\n\tunknown b')[1],
+                         "Headscale rejected the policy: multiple errors: unknown a; unknown b.")
+
+    def test_unusable_reason_falls_back_to_the_general_message(self):
+        general = (400, "Headscale rejected the policy; check its rules and tests")
+        for body in (b"", b"Bad Request", b"<html>no</html>", b"\xff\xfe", b"[]", b"null", b"{}", b'{"message":null}',
+                     b'{"message":["x"]}', b'{"message":""}', b'{"message":" \\n\\u0000 "}', b"[" * 200000,
+                     json.dumps({"message": "x" * (1024 * 1024)}).encode(),
+                     json.dumps({"message": "panic: oops\n\ngoroutine 1 [running]:\nmain.main()"}).encode()):
+            with self.subTest(body=body[:40]):
+                self.assertEqual(self.rejection(body), general)
+        for failure in (OSError("reset"), http.client.IncompleteRead(b"")):
+            with self.subTest(failure=failure):
+                body = Mock(read=Mock(side_effect=failure))
+                error = urllib.error.HTTPError("/", 400, "invalid", {}, body)
+                with patch.object(self.manager, "api", side_effect=error), self.assertRaises(SettingsError) as raised:
+                    self.manager._validate(b"{}")
+                self.assertEqual((raised.exception.status, str(raised.exception)), general)
+        for code in (401, 403, 404, 500):
+            self.assertEqual(self.rejection("private detail", code),
+                             (503, "Headscale policy validation is unavailable"))
+
+    def test_reason_is_short_printable_and_free_of_private_details(self):
+        message = self.rejection("bad\x00 \x1b[31mred\u202e\u200b\r\n\n\u2028tail\tend")[1]
+        self.assertEqual(message, "Headscale rejected the policy: bad [31mred; tail end.")
+        message = self.rejection("cannot use hskey-api-abc_DEF-123 (Bearer secret.token) from /app/data/ui_apikey: "
+                                 '"/app/data/acl.hujson" and "192.0.2.0/24"')[1]
+        self.assertEqual(message, "Headscale rejected the policy: cannot use [hidden] ([hidden]) from [file]: "
+                                  '"[file]" and "192.0.2.0/24".')
+        message = self.rejection('parsing policy: group not defined in policy: "group:' + "x" * 5000 + '"')[1]
+        self.assertLess(len(message), 520)
+        self.assertIn("x… Create this group first", message)
+
+    def test_refused_candidate_reports_its_reason_from_preview_and_save(self):
+        candidate = {"revision": self.manager.public()["revision"], "document": self.changed()}
+        self.api.reject, self.api.reason = 'tcp:443', b'{"message":"parsing policy: unknown field: \\"foo\\""}'
+        for operation in (self.manager.preview, self.manager.save):
+            with self.assertRaises(SettingsError) as error:
+                operation(candidate)
+            self.assertEqual(str(error.exception), 'Headscale rejected the policy: unknown field: "foo".')
+        self.assertEqual(self.path.read_bytes(), INITIAL)
+
+    def test_refused_active_policy_is_not_reported_as_a_fault_in_the_draft(self):
+        self.api.reject, self.api.reason = 'Retain comments', b'{"message":"test(s) failed:\\nbob@: no IP"}'
+        with self.assertRaises(SettingsError) as error:
+            self.manager.save({"revision": self.manager.public()["revision"], "document": self.changed()})
+        self.assertEqual(error.exception.status, 400)
+        self.assertTrue(str(error.exception).startswith("The policy now in use no longer passes this check"))
+        self.assertIn("test(s) failed: bob@: no IP.", str(error.exception))
+        self.assertEqual(self.path.read_bytes(), INITIAL)
+        self.send_signal.assert_not_called()
+
     def test_uneditable_sections_cannot_be_removed_or_modified(self):
         revision = self.manager.public()["revision"]
         for change in (lambda d: d.pop("autoApprovers"),
@@ -175,8 +266,24 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(preview["implicitAllowAllBefore"])
         self.assertIn('"A_C-LS"', preview["diff"])
 
+    def test_node_attributes_are_editable_and_unrelated_entries_are_kept(self):
+        kept = [{"target": ["tag:router"], "attr": ["randomize-client-port"]},
+                {"#note": "keep", "target": ["*"], "attr": ["nextdns:abc123", "disable-ipv4"]}]
+        self.path.write_text(json.dumps({"NodeAttrs": [{"TARGET": kept[0]["target"], "Attr": kept[0]["attr"]}, kept[1]],
+                                         "hosts": {"nas": "192.0.2.3"}}))
+        state = self.manager.public()
+        self.assertEqual(state["document"]["nodeAttrs"], kept)
+        candidate = copy.deepcopy(state["document"])
+        candidate["nodeAttrs"].append({"target": ["100.64.0.1"], "attr": ["disable-ipv4"]})
+        saved = self.manager.save({"revision": state["revision"], "document": candidate})
+        self.assertEqual(json.loads(self.path.read_text())["nodeAttrs"], candidate["nodeAttrs"])
+        self.assertEqual(saved["document"]["hosts"], {"nas": "192.0.2.3"})
+        self.assertTrue(saved["implicitAllowAll"], "Node attributes do not create access rules")
+
     def test_case_and_delimiter_collisions_are_rejected(self):
         for document in ({"ACLs": [], "a_c-l_s": []},
+                         {"nodeAttrs": [], "node-attrs": []},
+                         {"nodeAttrs": [{"attr": ["a"], "Attr": ["b"]}]},
                          {"SSH": [{"src": ["a"], "S-R-C": ["b"]}]}):
             with self.subTest(document=document):
                 self.path.write_text(json.dumps(document))
@@ -227,7 +334,7 @@ class PolicyTests(unittest.TestCase):
         with patch.object(self.manager, "_validate", side_effect=fail_candidate_after_restart):
             with self.assertRaises(SettingsError) as error:
                 self.manager.save({"revision": self.manager.public()["revision"], "document": self.changed()})
-        self.assertIn("previous policy restored and Headscale is healthy", str(error.exception))
+        self.assertIn("previous policy restored and Headscale is healthy. candidate failed revalidation", str(error.exception))
         self.assertEqual(self.path.read_bytes(), INITIAL)
         self.assertFalse(self.manager.backup_path.exists())
         self.assertFalse(self.manager.marker_path.exists())
@@ -353,12 +460,116 @@ class PolicyTests(unittest.TestCase):
 
     def test_revalidation_of_restore_can_refuse_a_now_invalid_backup(self):
         saved = self.manager.save({"revision": self.manager.public()["revision"], "document": self.changed()})
-        self.api.reject = 'Retain comments'
+        self.api.reject, self.api.reason = 'Retain comments', b'{"message":"parsing policy: tag not found: \\"tag:router\\""}'
         with self.assertRaises(SettingsError) as error:
             self.manager.restore({"revision": saved["revision"]})
         self.assertEqual(error.exception.status, 400)
+        self.assertIn('rejected the policy: tag not found: "tag:router". Add this tag', str(error.exception))
         self.assertEqual(self.path.read_bytes().decode(), self.api.checked[0])
         self.assertEqual(self.manager.backup_path.read_bytes(), INITIAL)
+
+    def add_devices(self):
+        self.api.nodes = [{"id": "2", "machineKey": "mkey:2", "ipAddresses": ["100.64.0.2", "fd7a:115c:a1e0::2"]},
+                          {"id": "3", "machineKey": "mkey:3", "ipAddresses": ["100.64.0.3", "fd7a:115c:a1e0::3"]}]
+
+    def remove(self, document, number="2"):
+        self.path.write_text(json.dumps(document))
+        result = self.manager.remove_device({"nodeId": number})
+        return result["changed"], json.loads(self.path.read_text())
+
+    def test_every_spelling_of_the_device_goes_and_nothing_else(self):
+        self.add_devices()
+        kept = {
+            "groups": {"group:family": ["alice@"]}, "tagOwners": {"tag:nas": ["alice@"]},
+            "hosts": {"lan": "100.64.0.0/24", "other": "100.64.0.3", "100.64.0.3": "192.0.2.1"},
+            "acls": [{"action": "accept", "src": ["alice@", "tag:nas", "*"], "dst": ["100.64.0.3:443", "100.64.0.0/24:22", "lan:22", "*:80"]},
+                     {"action": "accept", "src": ["100.64.0.20", "fd7a:115c:a1e0::/64"], "dst": ["[fd7a:115c:a1e0::20]:2"]}],
+            "grants": [{"src": ["100.64.0.2/31"], "dst": ["other"], "ip": ["*"], "app": {"example.test/cap": [{"ip": "100.64.0.2"}]}}],
+            "nodeAttrs": [{"target": ["100.64.0.3"], "attr": ["disable-ipv4"]}],
+            "tests": [{"src": "100.64.0.2", "deny": ["100.64.0.3:22"]}]}
+        document = copy.deepcopy(kept)
+        document["hosts"].update(nas="100.64.0.2/32", nas6="FD7A:115C:A1E0:0::2")
+        document["acls"][0]["src"][1:1] = ["100.64.0.2", "nas"]
+        document["acls"][0]["dst"] += ["100.64.0.2:443", "100.64.0.2/32:1-9", "[fd7a:115c:a1e0::2]:443", "[fd7a:115c:a1e0::2]/128:443",
+                                       "fd7a:115c:a1e0:0::2:443", "nas:80,443"]
+        document["acls"].insert(1, {"action": "accept", "src": ["*"], "dst": ["100.64.0.2:22", "nas6:22"]})
+        document["acls"].append({"action": "accept", "src": ["fd7a:115c:a1e0:0::2/128"], "dst": ["*:*"]})
+        document["grants"] += [{"src": ["*"], "dst": ["nas6"], "ip": ["*"]}, {"src": ["nas"], "dst": ["*"], "ip": ["*"]}]
+        document["nodeAttrs"][0]["target"].append("100.64.0.2")
+        document["nodeAttrs"].append({"target": ["fd7a:115c:a1e0::2"], "attr": ["disable-ipv4"]})
+        changed, result = self.remove(document)
+        self.assertTrue(changed)
+        self.assertEqual(result, kept)
+        self.assertEqual(json.loads(self.manager.backup_path.read_text()), document)
+        self.assertTrue(self.manager.marker_path.exists(), "The next app start would take an emptied policy for an old default")
+
+    def test_emptied_sections_stay_so_that_nothing_becomes_open(self):
+        self.add_devices()
+        rule = {"src": ["*"], "dst": ["100.64.0.2"], "ip": ["*"]}
+        acl = {"action": "accept", "src": ["100.64.0.2"], "dst": ["*:*"]}
+        for document, expected in (({"grants": [rule]}, {"grants": []}), ({"acls": [acl]}, {"acls": []}),
+                                   ({"A-CLS": [acl], "grants": [rule], "Hosts": {"nas": "100.64.0.2"}},
+                                    {"acls": [], "grants": [], "hosts": {}})):
+            with self.subTest(document=document):
+                self.assertEqual(self.remove(document), (True, expected))
+                self.assertFalse(self.manager.public()["implicitAllowAll"])
+
+    def test_policy_without_the_device_is_not_rewritten(self):
+        self.add_devices()
+        self.assertEqual(self.manager.remove_device({"nodeId": "2"}), {"changed": False})
+        self.assertEqual(self.path.read_bytes(), INITIAL)
+        self.assertFalse(self.manager.marker_path.exists())
+        self.assertFalse(self.manager.backup_path.exists())
+        self.assertEqual(self.api.checked, [])
+        self.send_signal.assert_not_called()
+        document = {"grants": [{"src": ["*"], "dst": ["100.64.0.2"], "ip": ["*"]}]}
+        self.assertEqual(self.remove(document, "3"), (False, document))
+
+    def test_refused_policy_is_left_as_it_was_with_the_reason(self):
+        self.add_devices()
+        document = {"hosts": {"nas": "100.64.0.2"}, "acls": [], "tests": [{"src": "alice@", "deny": ["nas:22"]}]}
+        self.api.reject, self.api.reason = '"hosts": {}', b'{"message":"test(s) failed:\\nerror resolving host: \\"nas\\""}'
+        with self.assertRaises(SettingsError) as error:
+            self.remove(document)
+        self.assertEqual(error.exception.status, 400)
+        self.assertIn('error resolving host: "nas"', str(error.exception))
+        self.assertEqual(json.loads(self.path.read_text()), document)
+        self.send_signal.assert_not_called()
+
+    def test_ipv6_address_saved_while_ipv6_is_off_belongs_to_the_device(self):
+        self.add_devices()
+        document = {"grants": [{"src": ["*"], "dst": ["fd7a:115c:a1e0::2", "fd7a:115c:a1e0::3"], "ip": ["*"]}]}
+        saved = self.directory / "saved.json"
+        saved.write_text(json.dumps({"devices": [{"id": number, "machineKey": "mkey:%d" % number, "ipv6": "fd7a:115c:a1e0::%d" % number}
+                                                 for number in (2, 3)]}))
+        self.api.nodes[0]["ipAddresses"] = ["100.64.0.2"]
+        self.assertEqual(self.remove(document), (True, {"grants": [{**document["grants"][0], "dst": ["fd7a:115c:a1e0::3"]}]}))
+        self.assertEqual(self.manager.public()["savedIpv6"][0], {"id": "2", "machineKey": "mkey:2", "ipv6": "fd7a:115c:a1e0::2"})
+        # An older device with this number, or one that has IPv6 again.
+        self.api.nodes[0]["machineKey"] = "mkey:other"
+        self.assertEqual(self.remove(document), (False, document))
+        self.api.nodes[0].update(machineKey="mkey:2", ipAddresses=["100.64.0.2", "fd7a:115c:a1e0::9"])
+        self.assertEqual(self.remove(document), (False, document))
+        # Unreadable addresses stop the removal but not the policy page.
+        saved.write_text("{")
+        self.api.nodes[0]["ipAddresses"] = ["100.64.0.2"]
+        with self.assertRaises(SettingsError) as error:
+            self.manager.remove_device({"nodeId": "2"})
+        self.assertEqual(error.exception.status, 503)
+        self.assertEqual(self.manager.public()["savedIpv6"], [])
+
+    def test_unknown_or_invalid_device_changes_nothing(self):
+        self.add_devices()
+        for payload, status in (({"nodeId": "9"}, 409), ({"nodeId": 2}, 400), ({"nodeId": "2/x"}, 400), ({}, 400), ([], 400),
+                                ({"nodeId": "2", "document": {}}, 400)):
+            with self.subTest(payload=payload), self.assertRaises(SettingsError) as error:
+                self.manager.remove_device(payload)
+            self.assertEqual(error.exception.status, status)
+        self.assertEqual(self.path.read_bytes(), INITIAL)
+
+    def test_unusual_rules_are_kept(self):
+        document = {"hosts": None, "acls": None, "grants": ["text", {"src": "100.64.0.2", "dst": [{"x": 1}]}, {"src": [], "dst": ["*"]}]}
+        self.assertEqual(_without_addresses(document, {policy_settings.ipaddress.ip_address("100.64.0.2")}), document)
 
 
 class RouteTests(unittest.TestCase):
@@ -465,13 +676,17 @@ class PidSelectionTests(unittest.TestCase):
 
 
 class SupervisorTests(unittest.TestCase):
-    def test_headscale_retry_backoff_exceeds_both_recovery_windows(self):
-        config = configparser.ConfigParser(interpolation=None)
-        config.read(ROOT / "supervisord.conf")
-        retries = config.getint("program:headscale", "startretries")
-        self.assertEqual(config.get("program:headscale", "autorestart"), "true")
-        self.assertEqual(retries, 12)
-        self.assertGreater(sum(range(1, retries + 1)), 60)
+    def test_requested_restart_is_not_counted_as_an_early_stop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "start-state"
+            state.write_text("1 5\n")
+            seen = []
+            with patch.object(policy_settings, "START_STATE", state), \
+                    patch.object(signal, "pidfd_send_signal", create=True,
+                                 side_effect=lambda fd, number: seen.append((number, state.exists()))):
+                PolicyManager._terminate(7)
+                PolicyManager._terminate(7)
+            self.assertEqual(seen, [(signal.SIGTERM, False)] * 2)
 
 
 class LegacyMigrationTests(unittest.TestCase):

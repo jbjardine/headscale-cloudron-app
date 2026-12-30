@@ -1,0 +1,38 @@
+# Console pages and API, shared by the public and the private listener.
+@uiApiKeyMutation {
+	path /web/api/v1/apikey*
+	method POST PUT PATCH DELETE
+}
+
+handle @uiApiKeyMutation {
+	header Content-Type application/json
+	respond `{"message":"Headscale API keys are managed by the Cloudron package"}` 403
+}
+
+handle /web/api/* {
+	uri strip_prefix /web
+	reverse_proxy 127.0.0.1:8090
+}
+
+@pages {
+	path /web*
+	not path /web/api/* /web/config.js
+}
+# Check for a new version on every load, so an update is used at once.
+header @pages Cache-Control no-cache
+
+# No console page may be framed by another site: each one leads to the others.
+header /web* Content-Security-Policy "frame-ancestors 'none'"
+
+handle /web/config.js {
+	root * /run/headscale-ui
+	header Cache-Control "no-store"
+	rewrite * /config.js
+	file_server
+}
+
+handle_path /web* {
+	root * /app/code/ui/web
+	try_files {path} /index.html
+	file_server
+}

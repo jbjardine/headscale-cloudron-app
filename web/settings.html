@@ -21,6 +21,64 @@
       <section class="pkg-card"><h2>Appearance</h2><label for="theme">Theme</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">Follow system</option></select>
         <p class="pkg-field-help">Saved for all pages in this browser.</p>
       </section>
+      <section class="pkg-card"><h2>Separate console</h2>
+        <p id="separate-text">Move this console to a second Headscale app, which you can put behind the Cloudron VPN. Your devices still connect without it.</p>
+        <div class="pkg-actions"><a class="pkg-button" href="/web/console.html">Manage the separate console</a></div>
+      </section>
     </div>
+    <p id="main-app-note" class="pkg-note" hidden></p>
+    <section class="pkg-card pkg-derp-card" aria-labelledby="relay-title">
+      <h2 id="relay-title">Relay (DERP)</h2>
+      <p class="pkg-muted">Devices connect directly when they can. When a network prevents it, their traffic goes through a relay, still encrypted between the devices. Tailscale’s public relays do this by default; you can also run your own here.</p>
+      <div id="relay-status" class="pkg-status" role="status">Loading relay settings…</div>
+      <p id="relay-result" class="pkg-notice pkg-derp-result" tabindex="-1" hidden></p>
+      <form id="relay-form" hidden>
+        <label class="pkg-check"><input id="relay-enabled" type="checkbox">Run a relay on this server</label>
+        <div id="relay-options">
+          <div id="relay-stun" class="pkg-note pkg-derp-port">
+            <p><strong>STUN port</strong> <span id="relay-port" class="pkg-badge"></span></p>
+            <p id="relay-port-help"></p>
+            <p id="relay-port-problem" class="pkg-notice pkg-error" hidden></p>
+          </div>
+          <details id="relay-check" class="pkg-derp-advanced" hidden><summary>Test the relay and its port</summary>
+            <p>This page cannot see your firewall. On a connected computer outside this server’s network, run:</p>
+            <div class="pkg-derp-command"><code id="relay-command"></code><button id="relay-copy" class="pkg-button" type="button">Copy command</button></div>
+            <dl class="pkg-facts pkg-derp-answers">
+              <dt>Relay works</dt><dd>“Successfully established a DERP connection”</dd>
+              <dt class="relay-port-answer">Port is open</dt><dd class="relay-port-answer">“returned IPv4 STUN response”</dd>
+              <dt class="relay-port-answer">Port is blocked</dt><dd class="relay-port-answer">“did not return a IPv4 STUN response”</dd>
+            </dl>
+            <p id="relay-check-off" class="pkg-field-help" hidden>Ignore the STUN warning in the answer: the port is off in Cloudron.</p>
+          </details>
+          <div id="relay-access" hidden>
+            <p id="relay-access-help" class="pkg-note pkg-derp-warning">In <code>config.yaml</code>, <code>verify_clients</code> is off: any Tailscale client on the internet can send its traffic through this relay.</p>
+            <label class="pkg-check"><input id="relay-verify" type="checkbox" aria-describedby="relay-access-help">Only accept devices registered on this server</label>
+          </div>
+          <div class="pkg-inline-fields">
+            <div><label for="relay-ipv4">Public IPv4 (optional)</label><input id="relay-ipv4" autocomplete="off" spellcheck="false" aria-describedby="relay-ipv4-error relay-address-help"><p id="relay-ipv4-error" class="pkg-derp-error" hidden></p></div>
+            <div><label for="relay-ipv6">Public IPv6 (optional)</label><input id="relay-ipv6" autocomplete="off" spellcheck="false" aria-describedby="relay-ipv6-error relay-address-help"><p id="relay-ipv6-error" class="pkg-derp-error" hidden></p></div>
+          </div>
+          <p id="relay-address-help" class="pkg-field-help">The addresses of this server. They let devices reach the relay when DNS does not work.</p>
+        </div>
+        <details class="pkg-derp-advanced"><summary>Advanced options <span class="pkg-muted">Public relays</span></summary>
+          <label class="pkg-check"><input id="relay-public" type="checkbox">Also offer Tailscale’s public relays</label>
+          <p class="pkg-field-help">Without them, devices that cannot connect directly lose contact whenever this server is down. With them, Headscale must download their list from Tailscale each time it starts.</p>
+          <p id="relay-other" class="pkg-field-help" hidden></p>
+        </details>
+        <div class="pkg-actions"><button id="relay-save" class="pkg-button pkg-primary" type="submit" disabled>Save and restart Headscale</button></div>
+        <p class="pkg-field-help">The previous settings are kept in <code>/app/data/config.yaml.previous</code>.</p>
+      </form>
+    </section>
+    <section class="pkg-card pkg-ipv-card" aria-labelledby="ipv-title">
+      <h2 id="ipv-title">IPv6 addresses</h2>
+      <p class="pkg-muted">Each device has an IPv4 and an IPv6 address on your private network. You can give up IPv6 for the whole network and keep one address per device.</p>
+      <div id="ipv-status" class="pkg-status" role="status">Loading IP versions…</div>
+      <p id="ipv-result" class="pkg-notice" tabindex="-1" hidden></p>
+      <div id="ipv-form" hidden>
+        <div id="ipv-blocking" class="pkg-note pkg-ipv-warning" hidden><p></p><ul></ul><p><a href="/web/policy.html">Open the access policy</a> · <a href="/web/gateway.html">Open the gateway</a></p></div>
+        <details id="ipv-mentions" hidden><summary></summary><ul></ul></details>
+        <div class="pkg-actions"><button id="ipv-change" class="pkg-button" type="button"></button></div>
+      </div>
+    </section>
   </main>
 </body></html>

@@ -7,6 +7,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,9 +89,10 @@ class SplitTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         key_file = Path(cls.tmp.name) / "ui-key"
         key_file.write_text("synthetic-server-api-key")
-        cls.old = api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.UI_ORIGIN, api.CONFIG_PATH
+        cls.old = api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.DATA_DIRECTORY, api.CONFIG_PATH
         api.API_KEY_FILE = str(key_file)
-        api.APP_ORIGIN, api.UI_ORIGIN = COORD, ADMIN
+        api.APP_ORIGIN, api.DATA_DIRECTORY = COORD, cls.tmp.name
+        (Path(cls.tmp.name) / "admin-split.json").write_text(json.dumps({"adminOrigin": ADMIN}))
         config_file = Path(cls.tmp.name) / "config.yaml"
         config_file.write_text(json.dumps({"server_url": COORD}))
         api.CONFIG_PATH = str(config_file)
@@ -99,11 +101,11 @@ class SplitTests(unittest.TestCase):
         cls.api = ThreadingHTTPServer(("127.0.0.1", 0), QuietApi)
         cls.local = ThreadingHTTPServer(("127.0.0.1", 0), LocalWeb)
         cls.local.api_port = cls.api.server_port
-        cls.coord = ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
+        cls.coord = relay.RelayServer(("127.0.0.1", 0), relay.RelayHandler)
         cls.coord.role = "coordination"
         cls.coord.local_target = ("127.0.0.1", cls.local.server_port)
         cls.coord.config = lambda: {"admin_origin": ADMIN, "secret": SECRET}
-        cls.admin = ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
+        cls.admin = relay.RelayServer(("127.0.0.1", 0), relay.RelayHandler)
         cls.admin.role = "admin"
         cls.admin_settings = {"admin_origin": ADMIN, "secret": SECRET, "proxy_ip": "127.0.0.1",
                               "app_id": APP_ID, "upstream_host": "127.0.0.1", "upstream_port": cls.coord.server_port}
@@ -117,7 +119,7 @@ class SplitTests(unittest.TestCase):
         for server in cls.servers:
             server.shutdown()
             server.server_close()
-        api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.UI_ORIGIN, api.CONFIG_PATH = cls.old
+        api.API_KEY_FILE, api.HEADSCALE_API_URL, api.APP_ORIGIN, api.DATA_DIRECTORY, api.CONFIG_PATH = cls.old
         cls.tmp.cleanup()
 
     def setUp(self):
@@ -183,6 +185,22 @@ class SplitTests(unittest.TestCase):
                 self.assertEqual(self.request(self.admin, path, headers=self.auth())[0], 404)
         headers = self.auth(**{relay.SECRET_HEADER: "client-supplied-bogus-secret"})
         self.assertEqual(self.request(self.admin, "/web/api/v1/user", headers=headers)[0], 200)
+
+    def test_only_package_settings_get_the_long_timeout(self):
+        # Checks, change and rollback in derp_settings.py and ip_versions.py.
+        main, console = relay.PACKAGE_TIMEOUT["coordination"], relay.PACKAGE_TIMEOUT["admin"]
+        self.assertGreater(main, 30 + 2 * 45 + 60 + 60)
+        self.assertGreater(console, main)
+        relay_path = "/web/api/v1/package/relay"
+        for role, method, path, timeout in (("admin", "PUT", "/web/api/v1/user", relay.FORWARD_TIMEOUT),
+                                            ("admin", "GET", relay_path, relay.FORWARD_TIMEOUT),
+                                            ("admin", "PUT", relay_path, console), ("coordination", "PUT", relay_path, main)):
+            with self.subTest(role=role, method=method, path=path), \
+                    patch.object(relay.http.client, "HTTPConnection", side_effect=OSError) as connect:
+                handler = relay.RelayHandler.__new__(relay.RelayHandler)
+                handler.path, handler.command, handler.server = path, method, SimpleNamespace(role=role)
+                self.assertRaises(OSError, handler.forward, ("127.0.0.1", 1), {}, None)
+                self.assertEqual(connect.call_args.kwargs["timeout"], timeout)
 
     def test_configuration_rejects_bad_secret_or_same_origin(self):
         with tempfile.TemporaryDirectory() as temp:

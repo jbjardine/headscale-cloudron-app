@@ -21,12 +21,14 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 README = ROOT / "README.md"
 STATE = ROOT / ".github" / "upstream-state.json"
 GATEWAY = ROOT / "gateway"
-RELEASE_NOTES = ROOT / "dist" / "autoupdate-release-notes.md"
 IMAGE_NAME = "ghcr.io/jbjardine/headscale-cloudron-app"
 HEADSCALE_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 HEADSCALE_UI_VERSION_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
-PACKAGE_VERSION_RE = re.compile(r"\d+\.\d+\.\d+-\d+")
+# Versions before 1.0.0 were the Headscale version followed by a package number.
+PACKAGE_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-(\d+))?")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
+INLINED_FIELDS = ("description", "postInstallMessage")
+LISTING_FIELDS = ("description", "tagline", "postInstallMessage", "checklist", "documentationUrl", "tags", "mediaLinks")
 
 
 def require_match(name, value, pattern):
@@ -102,10 +104,25 @@ def asset_digest(asset):
     return require_match("asset SHA256", hashlib.sha256(data).hexdigest(), SHA256_RE)
 
 
-def headscale_latest():
-    release = latest_github_release("juanfont/headscale")
-    tag_name = release["tag_name"]
-    version = require_match("Headscale version", tag_name[1:] if tag_name.startswith("v") else tag_name, HEADSCALE_VERSION_RE)
+def headscale_latest(current):
+    """Newest stable release of the packaged series.
+
+    A new series can drop settings and migrate the database without a way
+    back, so moving to it takes a pull request.
+    """
+    releases = {}
+    for release in request_json("https://api.github.com/repos/juanfont/headscale/releases?per_page=100", headers=github_headers()):
+        number = release["tag_name"].removeprefix("v")
+        if HEADSCALE_VERSION_RE.fullmatch(number) and not release.get("prerelease") and not release.get("draft"):
+            releases[tuple(map(int, number.split(".")))] = release
+    series = tuple(map(int, current.split(".")))[:2]
+    candidates = [key for key in releases if key[:2] == series]
+    if not candidates:
+        raise SystemExit(f"No stable Headscale release found for {series[0]}.{series[1]}")
+    if max(releases)[:2] > series:
+        print(f"::warning::Headscale {'.'.join(map(str, max(releases)))} is available. Update to a new series by pull request.")
+    version = ".".join(map(str, max(candidates)))
+    release = releases[max(candidates)]
     asset_name = f"headscale_{version}_linux_amd64"
     for asset in release.get("assets", []):
         if asset["name"] == asset_name:
@@ -204,23 +221,45 @@ def replace_docker_value(text, name, value):
     return re.sub(rf"({name}=)\S+", rf"\g<1>{value}", text)
 
 
-def split_package_version(version):
-    match = re.fullmatch(r"(?P<upstream>\d+\.\d+\.\d+)-(?P<package>\d+)", version)
+def version_key(version):
+    match = PACKAGE_VERSION_RE.fullmatch(version)
     if not match:
         raise SystemExit(f"Unsupported package version format: {version}")
-    return match.group("upstream"), int(match.group("package"))
+    return tuple(int(part or 0) for part in match.groups())
 
 
-def next_package_version(current_version, target_upstream, existing_versions):
-    current_upstream, current_package = split_package_version(current_version)
-    package = 1 if target_upstream != current_upstream else current_package + 1
-    while f"{target_upstream}-{package}" in existing_versions:
-        package += 1
-    return f"{target_upstream}-{package}"
+def next_package_version(current):
+    major, minor, patch, legacy = version_key(current)
+    if legacy:
+        raise SystemExit(f"{current} uses the old numbering; stage 1.0.0 or later by pull request")
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def inline_file(field, value):
+    if not value.startswith("file://"):
+        return value
+    name = value.removeprefix("file://")
+    path = ROOT / name
+    if not path.resolve().is_relative_to(ROOT.resolve()):
+        raise SystemExit(f"{field} file is outside the repository: {name}")
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"{field} file is missing or not a regular file: {name}")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise SystemExit(f"{field} file is not valid UTF-8: {name}") from error
+    if not text.strip():
+        raise SystemExit(f"{field} file is empty: {name}")
+    return text
+
+
+def inline_manifest(manifest):
+    # Cloudron servers read the catalog alone, so it cannot reference local files.
+    return {key: inline_file(key, value) if key in INLINED_FIELDS else value for key, value in manifest.items()}
 
 
 def catalog_manifest(manifest, version, upstream_version, changelog):
-    data = {key: value for key, value in manifest.items() if key != "icon"}
+    data = {key: value for key, value in inline_manifest(manifest).items() if key != "icon"}
     data["version"] = version
     data["upstreamVersion"] = upstream_version
     data["changelog"] = changelog
@@ -255,44 +294,13 @@ def write_outputs(path, values):
                 handle.write(f"{key}={value}\n")
 
 
-def release_notes(version, reasons):
-    require_match("package version", version, PACKAGE_VERSION_RE)
-    lines = [
-        f"Automatic Cloudron release v{version}.",
-        "",
-        "Changes:",
-    ]
-    lines.extend(f"- {reason}" for reason in reasons)
-    lines.extend(
-        [
-            "",
-            "Validation:",
-            "- Cloudron catalog verification",
-            "- manifest/catalog coherence check",
-            "- GitHub Actions workflow lint",
-            "- Docker build before publishing",
-            "- API and gateway regression tests",
-            "- Packaged API creation/expiry/restart smoke test",
-            "- Embedded DERP relay/client verification and public STUN port checks",
-            "- Original source/image artifact digest verification",
-            "- Desktop and mobile enrollment/gateway browser tests",
-        ]
-    )
-    return "\n".join(lines) + "\n"
+def changelog_heading(version):
+    return rf"^## {re.escape(version)}(?![\w.-])[^\n]*\n+"
 
 
-def current_release_notes(version, versions):
-    require_match("package version", version, PACKAGE_VERSION_RE)
-    changelog = versions["versions"].get(version, {}).get("manifest", {}).get("changelog", "").strip()
-    lines = [
-        f"Automatic Cloudron release v{version}.",
-        "",
-        "Current packaged version:",
-        f"- {changelog.lstrip('- ').strip() or 'No changelog entry available.'}",
-        "",
-        "This run did not find a newer upstream release; these notes are used only if a missing release artifact must be repaired.",
-    ]
-    return "\n".join(lines) + "\n"
+def changelog_section(changelog, version):
+    section = re.search(changelog_heading(version) + r"(.*?)(?=^## |\Z)", changelog, flags=re.MULTILINE | re.DOTALL)
+    return section[1].strip() if section else ""
 
 
 def go_mod_tidy():
@@ -334,10 +342,15 @@ def main():
     versions = read_json(VERSIONS)
     state = load_state()
     require_match("current package version", manifest["version"], PACKAGE_VERSION_RE)
-    pending_entry = versions["versions"].get(manifest["version"], {})
-    pending = pending_entry.get("publishState") == "testing"
+    old_version = manifest["version"]
+    changelog = CHANGELOG.read_text(encoding="utf-8")
+    # A merged pull request stages a release by raising the manifest version.
+    # The catalog lists it only here, once the release is being prepared.
+    pending = old_version not in versions["versions"]
+    if pending and not changelog_section(changelog, old_version):
+        raise SystemExit(f"CHANGELOG.md has no entry for {old_version}")
 
-    headscale = headscale_latest()
+    headscale = headscale_latest(current["headscale_version"])
     ui = headscale_ui_latest()
     tailscale = tailscale_latest()
     gateway_module = (GATEWAY / "go.mod").read_text()
@@ -384,65 +397,35 @@ def main():
         reasons.append(f"Rebuild for updated alpine:{current['alpine']} digest.")
 
     if not reasons and not pending:
-        RELEASE_NOTES.parent.mkdir(parents=True, exist_ok=True)
-        RELEASE_NOTES.write_text(current_release_notes(manifest["version"], versions), encoding="utf-8")
-        write_outputs(
-            args.github_output,
-            {
-                "changed": "false",
-                "version": manifest["version"],
-                "tag": f"v{manifest['version']}",
-                "release_notes_path": RELEASE_NOTES.relative_to(ROOT).as_posix(),
-                "headscale_version": headscale["version"],
-                "headscale_ui_version": ui["version"],
-                "alpine_tag": current["alpine"],
-            },
-        )
+        write_outputs(args.github_output, {"changed": "false", "tag": f"v{old_version}"})
         print("No upstream updates found.")
         return 0
 
-    if pending and target_headscale_version == manifest["upstreamVersion"]:
-        new_version = manifest["version"]
-    else:
-        new_version = next_package_version(manifest["version"], target_headscale_version, versions["versions"])
-    pending_notes = pending_entry.get("manifest", {}).get("changelog", "").lstrip("- ").strip() if pending else ""
-    if pending_notes:
-        reasons.insert(0, pending_notes)
+    new_version = old_version if pending else next_package_version(old_version)
     tag = f"v{new_version}"
-    changelog_text = " ".join(reasons)
-    notes = release_notes(new_version, reasons)
 
     DOCKERFILE.write_text(new_docker_text, encoding="utf-8")
 
-    old_version = manifest["version"]
     manifest["version"] = new_version
     manifest["upstreamVersion"] = target_headscale_version
     write_json(MANIFEST, manifest)
 
+    heading = f"## {new_version} - {today()}\n\n"
+    additions = "".join(f"- {reason}\n" for reason in reasons)
+    if pending:
+        changelog = re.sub(changelog_heading(old_version), lambda _: heading + additions, changelog, count=1, flags=re.MULTILINE)
+    else:
+        changelog = changelog.replace("# Changelog\n\n", f"# Changelog\n\n{heading}{additions}\n", 1)
+    CHANGELOG.write_text(changelog, encoding="utf-8")
+
     entry = {
-        "manifest": catalog_manifest(manifest, new_version, target_headscale_version, f"- {changelog_text}"),
+        "manifest": catalog_manifest(manifest, new_version, target_headscale_version, changelog_section(changelog, new_version)),
         "creationDate": cloudron_date(),
         "ts": cloudron_date(),
         "publishState": "published",
     }
-    if pending:
-        versions["versions"].pop(old_version, None)
     versions["versions"] = {new_version: entry, **versions["versions"]}
     write_json(VERSIONS, versions)
-
-    changelog = CHANGELOG.read_text(encoding="utf-8")
-    if pending:
-        changelog = re.sub(rf"^## {re.escape(old_version)} - [^\n]+", f"## {new_version} - {today()}", changelog, count=1, flags=re.MULTILINE)
-        extra_reasons = reasons[1:] if pending_notes else reasons
-        if extra_reasons:
-            changelog = changelog.replace(f"## {new_version} - {today()}\n\n", f"## {new_version} - {today()}\n\n" + "".join(f"- {reason}\n" for reason in extra_reasons), 1)
-    else:
-        changelog = changelog.replace(
-            "# Changelog\n\n",
-            f"# Changelog\n\n## {new_version} - {today()}\n\n- {changelog_text}\n\n",
-            1,
-        )
-    CHANGELOG.write_text(changelog, encoding="utf-8")
 
     readme = README.read_text(encoding="utf-8")
     readme = readme.replace(f"v{old_version}", tag)
@@ -465,21 +448,7 @@ def main():
         },
     )
 
-    RELEASE_NOTES.parent.mkdir(parents=True, exist_ok=True)
-    RELEASE_NOTES.write_text(notes, encoding="utf-8")
-
-    write_outputs(
-        args.github_output,
-        {
-            "changed": "true",
-            "version": new_version,
-            "tag": tag,
-            "release_notes_path": RELEASE_NOTES.relative_to(ROOT).as_posix(),
-            "headscale_version": headscale["version"],
-            "headscale_ui_version": ui["version"],
-            "alpine_tag": alpine_tag,
-        },
-    )
+    write_outputs(args.github_output, {"changed": "true", "tag": tag})
     print(f"Prepared automatic release {tag}")
     for reason in reasons:
         print(f"- {reason}")

@@ -5,6 +5,8 @@ window.HeadscalePackage.register("keys", function (ui, page) {
   var userLoadingVersion = 0;
   var serverOrigin = null;
   var keyOptionsReady;
+  var deviceUsers = [];
+  var deviceUserLoadingVersion = 0;
   var devices = {
     ios: {instructions: "Tap your profile icon in Tailscale, then Log in or your current account. Tap ⋯ and choose Use a custom coordination server. Paste the address below and tap Log in."},
     android: {instructions: "Tap your profile icon in Tailscale, then Log in or your current account. Tap ⋮ and choose Use an alternate server. Paste the address below and tap Log in."},
@@ -70,12 +72,16 @@ window.HeadscalePackage.register("keys", function (ui, page) {
     $("ephemeral").checked = purpose === "cloud";
     $("lifetime").value = purpose === "machine" ? "168" : "2160";
   });
-  $("user").addEventListener("change", loadKeys);
+  $("user").addEventListener("change", function () { message("");loadKeys(); });
+  async function createUser(input) {
+    var name = input.value.trim().toLowerCase();
+    if (!name) { input.focus();throw new Error("Enter a username first."); }
+    var data = await ui.api("/api/v1/user", { method: "POST", body: { name: name } });
+    input.value = "";return data.user;
+  }
   $("create-user").addEventListener("click", async function () {
-    var name = $("username").value.trim().toLowerCase();
-    if (!name) { $("username").focus();message("Enter a username first.", true);return; }
     $("create-user").disabled = true;
-    try { var data = await ui.api("/api/v1/user", { method: "POST", body: { name: name } });await loadUsers(data.user.id);$("username").value = "";$("new-user").open = false;message("User created."); }
+    try { var user = await createUser($("username"));if ($("connect-register").open) loadDeviceUsers(user.id);await loadUsers(user.id);$("new-user").open = false;message("User created."); }
     catch (error) { message(error.message, true); }
     finally { $("create-user").disabled = false; }
   });
@@ -93,6 +99,65 @@ window.HeadscalePackage.register("keys", function (ui, page) {
     } catch (error) { message(error.message, true); }
     finally { $("create-key").disabled = !$("user").value; }
   });
+
+  function deviceMessage(text, error) {
+    $("connect-register-message").textContent = text;
+    $("connect-register-message").className = "pkg-notice" + (error ? " pkg-error" : "");
+    $("connect-register-message").hidden = !text;
+  }
+  function showNewDeviceUser() { $("connect-new-user").hidden = $("connect-user").value !== "new"; }
+  function showDeviceUsers(selected) {
+    var select = $("connect-user");
+    select.replaceChildren();
+    if (deviceUsers.length > 1) select.appendChild(new Option("Choose a user", ""));
+    deviceUsers.forEach(function (user) { select.appendChild(new Option(ui.userName(user), String(user.id))); });
+    select.appendChild(new Option("Create a new user", "new"));
+    if (Array.from(select.options).some(function (option) { return option.value === String(selected); })) select.value = selected;
+    showNewDeviceUser();
+  }
+  async function loadDeviceUsers(selected) {
+    var version = ++deviceUserLoadingVersion;
+    $("connect-user").disabled = true;$("connect-add").disabled = true;$("connect-user-retry").hidden = true;
+    try {
+      var data = await ui.api("/api/v1/user");
+      if (version !== deviceUserLoadingVersion) return;
+      deviceUsers = (data.users || []).filter(function (user) { return user.provider !== "oidc" && Boolean(user.name); });
+      showDeviceUsers(selected);
+      $("connect-user").disabled = false;$("connect-add").disabled = false;
+    } catch (_) {
+      if (version !== deviceUserLoadingVersion) return;
+      $("connect-user").replaceChildren(new Option("Users could not be loaded", ""));showNewDeviceUser();
+      $("connect-user-retry").hidden = false;
+    }
+  }
+  $("connect-register").addEventListener("toggle", function () { if (this.open) loadDeviceUsers($("connect-user").value); });
+  $("connect-user-retry").addEventListener("click", async function () {
+    await loadDeviceUsers();
+    if (document.activeElement === document.body) (this.hidden ? $("connect-user") : this).focus();
+  });
+  $("connect-user").addEventListener("change", showNewDeviceUser);
+  $("connect-register-form").addEventListener("submit", async function (event) {
+    event.preventDefault();$("connect-add").disabled = true;deviceMessage("");
+    try {
+      var code;
+      try { code = ui.registrationCode($("connect-code").value); } catch (error) { $("connect-code").focus();throw error; }
+      if ($("connect-user").value === "new") {
+        var created = await createUser($("connect-username"));
+        deviceUsers.push(created);showDeviceUsers(created.id);
+        if (keyOptionsReady) loadUsers($("user").value).catch(function (error) { message(error.message, true); });
+      }
+      var user = deviceUsers.find(function (item) { return String(item.id) === $("connect-user").value; });
+      if (!user) { $("connect-user").focus();throw new Error("Choose a Headscale user for this device."); }
+      var data = await ui.api("/api/v1/node/register?user=" + encodeURIComponent(user.name) + "&key=" + encodeURIComponent(code), { method: "POST" });
+      $("connect-code").value = "";
+      deviceMessage((data.node.givenName || data.node.name || "The device") + " was added for " + ui.userName(user) + ". ");
+      var link = ui.element("a", "pkg-inline-link", "View it in Devices");link.href = "/web/devices.html";
+      $("connect-register-message").appendChild(link);
+    } catch (error) {
+      deviceMessage(/registration cache/i.test(error.message) ? "Headscale does not recognize this code. It may have expired or already been used. Repeat step 2 to get a new link, then paste the new command." : error.message, true);
+    } finally { $("connect-add").disabled = false; }
+  });
+
   $("connect-address").textContent = "Loading server address…";
   $("copy-connect-address").disabled = true;$("copy-connect-command").disabled = true;
   var serverAddress = ui.coordinationOrigin().then(function (value) {

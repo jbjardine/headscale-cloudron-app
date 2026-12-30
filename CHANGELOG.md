@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0 - 2026-12-30
+
+- Put the console behind the Cloudron VPN: install the app twice and pair both from Settings, without a terminal. Devices stay connected. **Require VPN** needs Cloudron 10 or later.
+- Allow access between machines: one choice covers IPv4 and IPv6, with an optional reverse rule. Rules and gateway services show one line per device.
+- Turn off VPN IPv4 for everyone, a user, a group, a tag or one machine, or give up IPv6 for the whole network. IPv6 addresses are saved first and can be restored.
+- Move a machine to another user: it signs in again with a one-time key or in the browser, then the console offers to carry over its routes and name.
+- Turn the embedded DERP relay on or off from Settings, with checks and rollback. The page shows the STUN port assigned by Cloudron and a command to test it. Stop advertising STUN when that port is off.
+- Finish adding a device in the guide when Headscale shows a command instead of a sign-in page: paste it and choose the user.
+- Recover automatically after a network outage at startup, however long, without restarting the app.
+- Remove a device's access rules when deleting it. Access policy marks addresses that no current device uses.
+- Show Headscale's own reason when it refuses an access policy.
+- Keep results and errors visible on every page, including when a deletion fails, and warn before discarding gateway changes. Keep the last list when a refresh fails, copy a device's address in one click, and improve keyboard focus and contrast.
+- Load the updated console right after an app update.
+- Rewrite the store listing and the first steps shown after installation, with new images of the console and two setup reminders.
+- Give the package its own version number, separate from the Headscale version.
+
 ## 0.29.9-2 - 2026-12-30
 
 - Important security update: strengthen access control for the web console. Update now.

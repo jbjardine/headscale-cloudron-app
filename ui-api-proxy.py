@@ -11,7 +11,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import yaml
 
+from console_pairing import ConsolePairing, PairingError
+from derp_settings import RelayManager
 from gateway_settings import GatewayManager
+from ip_versions import IpVersionManager
 from policy_settings import PolicyManager, RouteManager, SettingsError, safe_json_loads
 
 
@@ -20,8 +23,7 @@ API_KEY_FILE = os.environ.get("HEADSCALE_UI_API_KEY_FILE", "/app/data/ui_apikey"
 LISTEN_HOST = os.environ.get("HEADSCALE_UI_PROXY_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("HEADSCALE_UI_PROXY_PORT", "8090"))
 APP_ORIGIN = os.environ.get("CLOUDRON_APP_ORIGIN", "http://localhost:8080").rstrip("/")
-UI_ORIGIN = os.environ.get("HEADSCALE_ADMIN_ORIGIN", APP_ORIGIN).rstrip("/")
-CONSOLE_SEPARATED = "HEADSCALE_ADMIN_ORIGIN" in os.environ
+DATA_DIRECTORY = os.environ.get("HEADSCALE_DATA_DIRECTORY", "/app/data")
 CONFIG_PATH = os.environ.get("HEADSCALE_CONFIG", "/app/data/config.yaml")
 MAX_REQUEST_BYTES = 1024 * 1024
 
@@ -74,6 +76,11 @@ def coordination_origin():
         return None
 
 
+def pairing():
+    # Pairing files can change while this process runs, so read them each time.
+    return ConsolePairing(APP_ORIGIN, DATA_DIRECTORY)
+
+
 def package_info():
     try:
         with open("/app/code/CloudronManifest.json", encoding="utf-8") as manifest_file:
@@ -82,7 +89,7 @@ def package_info():
         version = "unknown"
     return {"version": version, "headscaleVersion": os.environ.get("HEADSCALE_VERSION", "unknown"),
             "upstreamUiVersion": os.environ.get("HEADSCALE_UI_VERSION", "unknown"),
-            "coordinationOrigin": coordination_origin(), "consoleSeparated": CONSOLE_SEPARATED}
+            "coordinationOrigin": coordination_origin(), "consoleSeparated": pairing().state() == "separated"}
 
 
 def server_api(method, path, payload=None, timeout=30):
@@ -222,12 +229,16 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
 
         if self.command not in ("GET", "HEAD", "OPTIONS"):
             origin = self.headers.get("Origin")
-            if (origin and origin != UI_ORIGIN) or (not origin and self.headers.get("X-Headscale-UI") != "1"):
+            if (origin and origin not in pairing().allowed_origins()) or (not origin and self.headers.get("X-Headscale-UI") != "1"):
                 self.send_text_response(403, "Use the authenticated, same-origin Headscale UI")
                 return
 
         if request_path.startswith("/api/v1/apikey") and self.command not in ("GET", "HEAD", "OPTIONS"):
             self.send_text_response(403, "Headscale API key management is disabled in the browser UI")
+            return
+
+        if request_path.startswith("/api/v1/package/console"):
+            self.console_request(request_path)
             return
 
         if request_path == "/api/v1/package/info":
@@ -281,7 +292,9 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
             return
         package_path = request_path.rstrip("/")
         if package_path in ("/api/v1/package/policy", "/api/v1/package/policy/preview",
-                            "/api/v1/package/policy/restore", "/api/v1/package/routes"):
+                            "/api/v1/package/policy/restore", "/api/v1/package/policy/remove-device",
+                            "/api/v1/package/routes",
+                            "/api/v1/package/relay", "/api/v1/package/ip-versions"):
             try:
                 if package_path == "/api/v1/package/policy" and self.command in ("GET", "HEAD"):
                     result = self.server.policy.public()
@@ -291,10 +304,22 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
                     result = self.server.policy.preview(safe_json_loads(body or b"{}"))
                 elif package_path == "/api/v1/package/policy/restore" and self.command == "POST":
                     result = self.server.policy.restore(safe_json_loads(body or b"{}"))
+                elif package_path == "/api/v1/package/policy/remove-device" and self.command == "POST":
+                    result = self.server.policy.remove_device(safe_json_loads(body or b"{}"))
                 elif package_path == "/api/v1/package/routes" and self.command in ("GET", "HEAD"):
                     result = self.server.routes.public()
                 elif package_path == "/api/v1/package/routes" and self.command == "PUT":
                     result = self.server.routes.save(json.loads(body or b"{}"))
+                elif package_path == "/api/v1/package/relay" and self.command in ("GET", "HEAD"):
+                    result = self.server.relay.public()
+                elif package_path == "/api/v1/package/relay" and self.command == "POST":
+                    result = self.server.relay.check(safe_json_loads(body or b"{}"))
+                elif package_path == "/api/v1/package/relay" and self.command == "PUT":
+                    result = self.server.relay.save(safe_json_loads(body or b"{}"))
+                elif package_path == "/api/v1/package/ip-versions" and self.command in ("GET", "HEAD"):
+                    result = self.server.ip_versions.public()
+                elif package_path == "/api/v1/package/ip-versions" and self.command == "PUT":
+                    result = self.server.ip_versions.save(safe_json_loads(body or b"{}"))
                 else:
                     self.send_text_response(405, "Method not allowed")
                     return
@@ -402,6 +427,50 @@ class HeadscaleUiProxyHandler(BaseHTTPRequestHandler):
     def send_text_response(self, status, message):
         self.send_json_response(status, {"message": message})
 
+    def console_request(self, path):
+        via_console = self.headers.get("X-Headscale-Via-Console") == "1"
+        action = path.removeprefix("/api/v1/package/console").strip("/")
+        activate = None
+        try:
+            console = pairing()
+            if not action and self.command in ("GET", "HEAD"):
+                self.send_json_response(200, console.status(via_console))
+                return
+            if self.command != "POST" or action not in ("start", "authorize", "complete", "finish", "undo"):
+                self.send_text_response(405, "Method not allowed")
+                return
+            size = int(self.headers.get("Content-Length", "0") or "0")
+            if not 0 <= size <= 4096:
+                raise ValueError
+            self.connection.settimeout(30)
+            payload = json.loads(self.rfile.read(size) or b"{}")
+            if not isinstance(payload, dict):
+                raise ValueError
+            result = {}
+            if action in ("start", "complete"):
+                console.check_identity(self.headers.get("X-App-ID"), self.headers.get("X-Remote-User"))
+            if action == "start":
+                result = console.start(payload, bool(server_api("GET", "/api/v1/node").get("nodes")))
+            elif action == "authorize":
+                result = console.authorize(payload)
+            elif action == "complete":
+                activate = console.complete(payload)
+            elif action == "finish":
+                console.finish(via_console)
+            else:
+                console.undo()
+            self.send_json_response(200, {**console.status(via_console), **result})
+            self.wfile.flush()
+            if activate:
+                activate()
+        except PairingError as error:
+            self.send_text_response(error.status, str(error))
+        except (ValueError, UnicodeDecodeError):
+            self.send_text_response(400, "Invalid request")
+        except (OSError, urllib.error.URLError) as error:
+            self.log_message("Console setup failed: %s", type(error).__name__)
+            self.send_text_response(503, "Console settings are unavailable")
+
     def send_json_response(self, status, value):
         body = json.dumps(value, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
@@ -419,6 +488,9 @@ def main():
     server.gateway.start()
     server.policy = PolicyManager(server_api)
     server.routes = RouteManager(server_api)
+    server.relay = RelayManager(server_api, HEADSCALE_API_URL, config_path=CONFIG_PATH)
+    server.ip_versions = IpVersionManager(server_api, HEADSCALE_API_URL, server.gateway.settings,
+                                          check_maps=server.relay.check_maps, config_path=CONFIG_PATH)
     print("Headscale UI API proxy listening on %s:%s" % (LISTEN_HOST, LISTEN_PORT))
     try:
         server.serve_forever()

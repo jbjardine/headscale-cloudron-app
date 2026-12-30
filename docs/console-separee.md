@@ -1,68 +1,58 @@
-# Console Headscale séparée sur Cloudron
+# Mettre la console Headscale derrière le VPN Cloudron
 
-Cette configuration optionnelle donne une adresse distincte à la console d’administration. Utilisez vos propres adresses à la place de `https://coord.example.test` et de `https://console.example.test`.
+Le réglage **Require VPN** de Cloudron porte sur une app entière. Or vos appareils doivent joindre Headscale sans ce VPN. La solution : installer deux fois la même app.
 
-La console est une **seconde app Cloudron**, sur le même serveur. Cloudron authentifie tous ses accès. **Require VPN** se règle sur cette app uniquement. Les appareils et les pages d’enrôlement utilisent l’adresse de coordination sans VPN Cloudron. Les deux apps doivent tourner simultanément.
+| App | Rôle | Require VPN |
+|---|---|---|
+| Headscale principal | sert les appareils, garde toutes les données | non |
+| Deuxième Headscale | affiche la console, ne stocke que sa liaison | oui |
 
-## Préparer les deux apps
+Tant que vous ne faites rien, une seule app suffit et rien ne change.
 
-1. Sauvegardez l’app Headscale. Mettez-la à jour avec une image construite depuis la racine de ce dépôt. La séparation s’active à l’étape **Relier et activer**.
-2. Depuis le répertoire `admin`, lancez `cloudron install` et choisissez l’adresse HTTPS de la console. L’app répond au contrôle de santé dès l’installation. La console devient utilisable après sa liaison à l’app de coordination. [Tutoriel Cloudron sur l’installation depuis les sources](https://docs.cloudron.io/packaging/tutorial/)
-3. Dans les contrôles d’accès de **Headscale Console**, autorisez uniquement les comptes ou groupes d’administration. Cloudron exige une connexion quelle que soit la position de **Require VPN**. Laissez cette case décochée sur l’app de coordination pour que les appareils puissent se connecter et s’enrôler. Si nécessaire, configurez le VPN ou les adresses autorisées sous **Network**. [Documentation Cloudron](https://docs.cloudron.io/network/#vpn-protection)
-4. Relevez l’UUID d’instance de l’app de coordination dans la sortie de `cloudron list`. Générez un secret partagé aléatoire sur un poste sûr.
+L'app fonctionne à partir de Cloudron 9.1, mais **Require VPN** n'existe qu'à partir de Cloudron 10. Avec une version antérieure, vous pouvez séparer la console, pas la placer derrière le VPN.
 
-   ```sh
-   python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
-   ```
+## Mise en place
 
-   Conservez-le dans un gestionnaire de secrets. Les deux sauvegardes Cloudron contiendront également ce secret.
+Il n'y a ni commande ni code à saisir.
 
-Sur un pilote installé depuis une image locale, suspendez les mises à jour automatiques de ce pilote si son catalogue peut réinstaller une image qui ignore `admin-split.json`. En production, activez la séparation après avoir publié une version du catalogue qui prend en charge ce fichier.
+1. Sauvegardez puis mettez à jour votre Headscale principal.
+2. Installez Headscale une seconde fois depuis le même catalogue, sur le même Cloudron, avec sa propre adresse. Dans son contrôle d'accès, n'autorisez que les comptes d'administration. Désactivez son port **DERP STUN Port** à l'installation, ou ensuite dans **Location → Port bindings** : les deux apps demandent par défaut le port UDP 3479, et la console ne s'en sert pas.
+3. Dans cette nouvelle app, ouvrez **Settings → Separate console**, choisissez **Manage the separate console**, saisissez l'adresse de votre Headscale principal, puis choisissez **Use this app as its console**. L'app doit être neuve : si elle a déjà des appareils, elle refuse.
+4. Le navigateur passe sur le Headscale principal. Vérifiez que l'adresse affichée est celle de la nouvelle app, puis choisissez **Allow**. Si aucun écran d'autorisation n'apparaît, le Headscale principal n'est pas à jour : mettez-le à jour, puis recommencez à l'étape 3.
+5. De retour dans la nouvelle app, vérifiez que vos utilisateurs et appareils s'affichent, puis choisissez **Finish**. La console se ferme alors sur l'adresse principale. Avant ce clic, les deux consoles fonctionnent.
+6. Dans Cloudron, sous **Network → VPN protection**, choisissez votre app VPN ou les adresses IP autorisées. Ce réglage vaut pour tout le serveur.
+7. Connectez votre poste à ce VPN, puis cochez **Access control → Require VPN** dans les réglages de la **nouvelle** app uniquement.
 
-## Relier et activer
+Les appareils restent connectés pendant l'opération. L'autorisation expire au bout de dix minutes et ne sert qu'une fois.
 
-Dans le terminal de **chacune des deux apps**, exécutez cette commande et collez le même secret à l’invite masquée.
+## Au quotidien
 
-```sh
-python3 -c 'import getpass,os; s=getpass.getpass("Secret du relais : "); fd=os.open("/app/data/admin-relay-secret",os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600); os.fchmod(fd,0o600); f=os.fdopen(fd,"w"); f.write(s+"\n"); f.close()'
-```
+- Mettez les deux apps à jour ensemble. La console a besoin que les deux tournent ; les appareils n'ont besoin que de l'app principale.
+- Les commandes et guides d'enrôlement affichés par la console indiquent toujours l'adresse principale.
+- Un changement de politique d'accès, de relais ou de version d'IP redémarre Headscale et peut prendre quelques minutes. Laissez la page ouverte.
+- L'adresse principale refuse la console et l'API native `/api`. Une intégration qui utilise cette API doit passer par le terminal de l'app principale.
+- Si vous changez l'adresse de la nouvelle app dans Cloudron, la liaison suit au premier accès.
 
-Le secret doit contenir 43 à 128 caractères URL-safe (`A-Z`, `a-z`, chiffres, `_`, `-`). Dans le terminal de **Headscale Console**, créez `/app/data/admin-console.json` avec l’UUID relevé.
+## Revenir à une seule app
 
-```sh
-cat > /app/data/admin-console.json <<'EOF'
-{"coordinationAppId":"00000000-0000-4000-8000-000000000001"}
-EOF
-```
+Dans la console, ouvrez **Settings → Separate console** puis **Return to one app**. La console revient sur l'adresse principale, protégée par la connexion Cloudron, sans VPN. Vous pouvez alors désinstaller la deuxième app. Pour la garder comme Headscale vide et indépendant, ouvrez son adresse et choisissez **Disconnect**.
 
-Redémarrez **Headscale Console**, puis vérifiez son accès **avant d’activer la séparation** :
-
-- Depuis un réseau autorisé, vérifiez que le nom de la nouvelle console résout et que le navigateur accepte son certificat HTTPS sans avertissement.
-- Ouvrez son adresse dans une fenêtre privée et vérifiez que Cloudron vous demande de vous connecter. À ce stade, le but est de vérifier l’accès à Cloudron, pas encore le fonctionnement complet de la console.
-- Si l’un des contrôles échoue, arrêtez-vous ici. Ne créez pas `admin-split.json` : la console actuelle doit rester accessible.
-
-Une fois ces contrôles passés, créez `/app/data/admin-split.json` dans le terminal de **Headscale de coordination**, avec l’adresse principale de la nouvelle console. Au redémarrage de l’app de coordination, `/web/` ne servira plus l’interface sur l’ancienne adresse.
+Si le Headscale principal ne répond pas, la deuxième app affiche **The main Headscale is not answering** et propose **Disconnect**. Si l'app principale ne répond pas à ce moment-là, sa console reste fermée. Dans ce cas, ou si la deuxième app est perdue, ouvrez le terminal du Headscale principal dans Cloudron et exécutez :
 
 ```sh
-cat > /app/data/admin-split.json <<'EOF'
-{"adminOrigin":"https://console.example.test"}
-EOF
+rm /app/data/admin-split.json
 ```
 
-Redémarrez l’app de coordination pour activer la séparation. Si le fichier est incorrect, l’administration est bloquée et la coordination reste accessible. Corrigez le fichier et redémarrez l’app concernée. Les deux copies du secret doivent correspondre.
-
-## Vérifier et revenir en arrière
-
-- Ouvrez la nouvelle console depuis une adresse autorisée. Connectez-vous à Cloudron puis vérifiez que la console et ses opérations fonctionnent. Testez les deux positions de **Require VPN** depuis un réseau hors VPN et hors adresses autorisées. Cloudron doit bloquer l’accès lorsque la case est cochée et demander une connexion lorsqu’elle est décochée.
-- Contrôlez le refus de `/web` et de son API sur l’adresse de coordination, avec et sans session Cloudron. Sans session, Cloudron peut afficher son écran de connexion avant que l’app refuse la route.
-- Vérifiez que le guide **Connect a device**, la commande affichée après création d'une clé et **Settings → Server address** indiquent l'adresse de coordination. Vérifiez un enrôlement réel et le maintien de la connexion d'un appareil, sans le VPN Cloudron.
-- Le mode séparé ferme également l’API native `/api` sur l’adresse publique. Si une intégration administrative utilise cette API, adaptez-la ou utilisez le terminal de l’app de coordination.
-- Pour revenir au mode historique, retirez `/app/data/admin-split.json` de l’app de coordination et redémarrez-la. **La console redevient accessible sur son ancienne adresse** avec l’authentification Cloudron. Les anciennes images ignorent le fichier de séparation.
+La console se rouvre aussitôt sur l'adresse principale.
 
 ## Fonctionnement et limites
 
-Cloudron protège toute l'entrée admin avec son addon `proxyAuth`. La console accepte les requêtes uniquement du pair TCP `CLOUDRON_PROXY_IP`, avec l'identité et l'ID d'app fournis par le proxy Cloudron et l'hôte attendu. Les adresses `X-Forwarded-For` et les identités envoyées directement par un autre conteneur ne suffisent pas.
+- La deuxième app n'accepte que les requêtes du proxy Cloudron, avec un utilisateur connecté. Elle transmet ensuite à l'app principale, par le réseau interne de Cloudron (port `8091`), avec un secret créé pendant la liaison. Les deux sauvegardes Cloudron contiennent ce secret.
+- Le relais utilise HTTP sur ce réseau interne. Réservez ce montage à un serveur dont vous maîtrisez les apps.
+- L'app ne peut pas vérifier que **Require VPN** est coché. Contrôlez-le depuis un réseau hors VPN et hors des adresses autorisées : Cloudron doit afficher une page « VPN required ».
+- Un fichier de liaison illisible ferme la console et laisse les appareils connectés.
+- Les deux apps doivent être en HTTPS sur le même Cloudron.
 
-La console rejoint l’app de coordination via son UUID DNS interne Cloudron sur le port `8091`. Le relais exige le secret partagé, limite les chemins à `/web` et applique les contrôles d’écriture du proxy API existant. Le serveur UI écoute sur `127.0.0.1:8092` et la clé API est stockée dans l’app de coordination. Le relais utilise HTTP sur le réseau interne Cloudron. Réservez ce déploiement à un serveur et à un réseau de conteneurs de confiance.
+## Installation existante avec « Headscale Console »
 
-L’UUID sert de nom DNS parce que l’adresse IP interne d’une app peut changer. Le test des deux positions de **Require VPN** et d’un enrôlement réel reste à effectuer sur une installation Cloudron de test. [Réseau interne Cloudron](https://docs.cloudron.io/network/#internal-network) · [Variable `CLOUDRON_PROXY_IP`](https://docs.cloudron.io/packaging/cheat-sheet/#environment-variables) · [DNS par ID d’app](https://forum.cloudron.io/topic/10618/how-to-connect-from-one-app-to-another-via-the-internal-network)
+L'ancienne app du répertoire `admin` reste compatible : une séparation déjà configurée continue de fonctionner sans intervention. Mais une version ancienne de cette app cesse d'attendre après 30 secondes. Un changement plus long, par exemple de relais ou de version d'IP, affiche alors une erreur alors qu'il continue. Attendez quelques minutes, puis rechargez la page avant de recommencer. Pour passer au nouveau parcours, exécutez la commande `rm` ci-dessus sur l'app principale, suivez la mise en place, puis désinstallez l'ancienne app.

@@ -1,149 +1,26 @@
-name: Build and validate frozen release inputs
+name: Build and validate
 
+# The only list of checks. Pull requests (ci.yml) and releases (release.yml)
+# both call it.
 on:
   workflow_call:
-    inputs:
-      source_artifact_id:
-        type: string
-        required: true
-      source_sha256:
-        type: string
-        required: true
     outputs:
       image_artifact_id:
         value: ${{ jobs.build.outputs.artifact_id }}
       image_sha256:
         value: ${{ jobs.build.outputs.sha256 }}
-      image_id:
-        value: ${{ jobs.build.outputs.image_id }}
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  source:
     runs-on: ubuntu-latest
-    outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
-      sha256: ${{ steps.freeze.outputs.sha256 }}
-      image_id: ${{ steps.freeze.outputs.image_id }}
-    defaults:
-      run:
-        working-directory: ${{ github.workspace }}/headscale-source
     steps:
-      - name: Set up manifest-preserving Docker image store
-        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+      - name: Checkout
+        uses: actions/checkout@v7
         with:
-          daemon-config: |
-            {"features":{"containerd-snapshotter":true}}
-
-      - name: Download original frozen sources
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ inputs.source_artifact_id }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/headscale-inputs
-
-      - name: Authenticate sources before extraction or execution
-        working-directory: ${{ runner.temp }}
-        env:
-          SOURCE_SHA256: ${{ inputs.source_sha256 }}
-        run: |
-          python3 - <<'PY'
-          import hashlib, os, re, tarfile
-          from pathlib import Path, PurePosixPath
-          snapshot = Path(os.environ['RUNNER_TEMP']) / 'headscale-inputs/snapshot.tar.gz'
-          expected = os.environ['SOURCE_SHA256']
-          with snapshot.open('rb') as handle:
-              if not re.fullmatch(r'[0-9a-f]{64}', expected) or hashlib.file_digest(handle, 'sha256').hexdigest() != expected:
-                  raise SystemExit('Source snapshot digest mismatch')
-          with tarfile.open(snapshot) as archive:
-              seen = set()
-              for member in archive:
-                  path = PurePosixPath(member.name)
-                  if not member.isfile() or path.is_absolute() or '..' in path.parts or member.name != path.as_posix() or member.name in seen:
-                      raise SystemExit('Invalid source snapshot entry')
-                  seen.add(member.name)
-              archive.extractall(Path(os.environ['GITHUB_WORKSPACE']) / 'headscale-source', filter='data')
-          PY
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build from original frozen sources
-        uses: docker/build-push-action@v7
-        with:
-          context: ${{ github.workspace }}/headscale-source
-          push: false
-          load: true
-          tags: headscale-cloudron-app:candidate
-          pull: true
-
-      - name: Freeze image before running it or SDK integration tests
-        id: freeze
-        run: |
-          mkdir -p "$RUNNER_TEMP/headscale-image"
-          docker save headscale-cloudron-app:candidate -o "$RUNNER_TEMP/headscale-image/image.tar"
-          echo "sha256=$(sha256sum "$RUNNER_TEMP/headscale-image/image.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          echo "image_id=$(docker image inspect headscale-cloudron-app:candidate --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
-
-      - name: Save original built image
-        id: upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: frozen-image
-          path: ${{ runner.temp }}/headscale-image/image.tar
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
-  validate:
-    needs: build
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ${{ github.workspace }}/headscale-source
-    steps:
-      - name: Set up manifest-preserving Docker image store
-        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
-        with:
-          daemon-config: |
-            {"features":{"containerd-snapshotter":true}}
-
-      - name: Download original source and image artifacts by immutable ID
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ inputs.source_artifact_id }},${{ needs.build.outputs.artifact_id }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/headscale-inputs
-
-      - name: Authenticate original inputs before validation
-        working-directory: ${{ runner.temp }}
-        env:
-          SOURCE_SHA256: ${{ inputs.source_sha256 }}
-          IMAGE_SHA256: ${{ needs.build.outputs.sha256 }}
-          IMAGE_ID: ${{ needs.build.outputs.image_id }}
-        run: |
-          python3 - <<'PY'
-          import hashlib, os, re, tarfile
-          from pathlib import Path, PurePosixPath
-          inputs = Path(os.environ['RUNNER_TEMP']) / 'headscale-inputs'
-          for name, variable in (('snapshot.tar.gz', 'SOURCE_SHA256'), ('image.tar', 'IMAGE_SHA256')):
-              with (inputs / name).open('rb') as handle:
-                  expected = os.environ[variable]
-                  if not re.fullmatch(r'[0-9a-f]{64}', expected) or hashlib.file_digest(handle, 'sha256').hexdigest() != expected:
-                      raise SystemExit('Release input digest mismatch')
-          with tarfile.open(inputs / 'snapshot.tar.gz') as archive:
-              seen = set()
-              for member in archive:
-                  path = PurePosixPath(member.name)
-                  if not member.isfile() or path.is_absolute() or '..' in path.parts or member.name != path.as_posix() or member.name in seen:
-                      raise SystemExit('Invalid source snapshot entry')
-                  seen.add(member.name)
-              archive.extractall(Path(os.environ['GITHUB_WORKSPACE']) / 'headscale-source', filter='data')
-          PY
-          docker load -i "$RUNNER_TEMP/headscale-inputs/image.tar"
-          test "$(docker image inspect headscale-cloudron-app:candidate --format '{{.Id}}')" = "$IMAGE_ID"
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -155,38 +32,117 @@ jobs:
           npm install -g cloudron@9.0.3
           cloudron versions verify
 
-      - name: Set up Python for configuration tests
+      - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install YAML parser for configuration tests
-        run: python3 -m pip install PyYAML==6.0.3
-
-      - name: Run first-party regression tests
+      - name: Run regression tests
         run: |
+          python3 -m pip install PyYAML==6.0.3
+          python3 -B .github/test_maintain.py
           python3 -m unittest discover -s tests -v
           for script in web/*.js; do node --check "$script"; done
 
-      - name: Run SDK tests with read-only sources and no host credentials
-        working-directory: ${{ github.workspace }}/headscale-source/gateway
+      - name: Lint GitHub Actions workflows
+        run: scripts/go_in_container.py run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/*.yml
+
+      - name: Test the gateway
+        working-directory: gateway
         run: ../scripts/go_in_container.py test -race ./...
 
-      - name: Check reachable Go vulnerabilities in isolation
-        working-directory: ${{ github.workspace }}/headscale-source/gateway
+      - name: Check Go dependencies for reachable vulnerabilities
+        working-directory: gateway
         run: ../scripts/go_in_container.py run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
-      - name: Lint workflows in isolation
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.freeze.outputs.sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up manifest-preserving Docker image store
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+        with:
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: headscale-cloudron-app:candidate
+          pull: true
+
+      - name: Freeze the image before running it
+        id: freeze
         run: |
-          # Manual repair can validate a snapshot from a tag predating the config.
-          lint_config=()
-          if [ -f .github/actionlint.yaml ]; then
-            lint_config=(-config-file .github/actionlint.yaml)
-          fi
-          scripts/go_in_container.py run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 "${lint_config[@]}" .github/workflows/*.yml
+          mkdir -p "$RUNNER_TEMP/image"
+          docker save headscale-cloudron-app:candidate -o "$RUNNER_TEMP/image/image.tar"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/image/image.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Save the image
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: candidate-image
+          path: ${{ runner.temp }}/image/image.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  image:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up manifest-preserving Docker image store
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+        with:
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Download the image
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/image
+          merge-multiple: true
+
+      - name: Load the image
+        env:
+          IMAGE_SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$IMAGE_SHA256  $RUNNER_TEMP/image/image.tar" | sha256sum --check --strict
+          docker load -i "$RUNNER_TEMP/image/image.tar"
+
+      - name: Verify the manifest across save, load and registry push
+        run: bash scripts/test_image_roundtrip.sh headscale-cloudron-app:candidate
 
       - name: Test packaged API, persistence, SDK enrollment and DERP/STUN
-        run: python3 scripts/smoke_image.py --check-tsnet --check-derp --go-binary "$GITHUB_WORKSPACE/headscale-source/scripts/go_in_container.py" --image headscale-cloudron-app:candidate
+        run: python3 scripts/smoke_image.py --check-tsnet --check-derp --go-binary "$GITHUB_WORKSPACE/scripts/go_in_container.py" --image headscale-cloudron-app:candidate
+
+      - name: Test the update from the last 0.29.9 package and the way back
+        run: python3 tests/smoke_upgrade.py
 
       - name: Test desktop and mobile UI
         env:
@@ -196,6 +152,9 @@ jobs:
           npx --prefix tests/browser playwright install --with-deps chromium
           node tests/browser/smoke.cjs headscale-cloudron-app:candidate
           node tests/browser/policy-smoke.cjs headscale-cloudron-app:candidate
+          node tests/browser/transfer-smoke.cjs headscale-cloudron-app:candidate
+          node tests/browser/derp-smoke.cjs headscale-cloudron-app:candidate
+          node tests/browser/ip-versions-smoke.cjs headscale-cloudron-app:candidate
 
       - name: Test the separate Cloudron administration console
         env:
@@ -205,6 +164,7 @@ jobs:
         run: |
           docker build --tag "$ADMIN_IMAGE" admin
           NODE_PATH="$PWD/tests/browser/node_modules" python3 tests/smoke_admin_split.py
+          NODE_PATH="$PWD/tests/browser/node_modules" python3 tests/smoke_console_pairing.py
 
       - name: Save UI screenshots
         if: always()
