@@ -46,7 +46,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
     var list = [
       t("This does not replace the Cloudron VPN: it adds a second way in. Keep the VPN chosen in Cloudron and the devices that use it as they are. It only opens the apps: web browsing does not go through it."),
       t("Access is one badge for all your apps that require the VPN: a device with access could, by cheating, reach one that is not listed. The login of each app stays the second lock."),
-      t("Open each app at its usual address. If an allowed device still gets “VPN required”, turn off the secure DNS provider chosen in its browser. On Apple devices, also try without iCloud Private Relay."),
+      t("Open each app at its usual address. If an allowed device still gets “VPN required”, turn on “Use Tailscale DNS settings” in its Tailscale app and turn off the secure DNS provider chosen in its browser. On Apple devices, also try without iCloud Private Relay."),
       t("A device without access keeps its usual path, including from the IP addresses allowed in Cloudron."),
       t("While this Headscale app is stopped, connected devices cannot find the listed apps, whatever their access. Disconnecting Headscale on a device brings back its usual path."),
       t("In the logs of Cloudron and of the apps, these visits come from the address of this app, not of the device.")

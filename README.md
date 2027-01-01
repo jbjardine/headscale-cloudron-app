@@ -143,6 +143,7 @@ A user or a group gives access to the devices it has at that moment. A device ad
 
 On an allowed device with Headscale connected, open each app at its usual address in the browser; nothing else to type or install. If the browser still shows “VPN required”:
 
+- Turn on **Use Tailscale DNS settings** in the Tailscale app of the device (`tailscale set --accept-dns=true` in a terminal).
 - Turn off the secure DNS provider chosen in the browser (Chrome, Edge, Brave), or go back to **Default protection** in Firefox. A provider chosen there ignores the DNS settings of Headscale, so the browser takes the public path. The automatic setting of Chrome worked in our tests.
 - On Apple devices, try without iCloud Private Relay for that network.
 
@@ -153,7 +154,7 @@ Know these limits first:
 - Access is one badge for all your apps that require the VPN. A device with access could, by cheating, reach one that is not in the list. The sign-in of each app remains the second lock.
 - While this Headscale app is stopped, connected devices cannot find the listed apps, with or without access. Disconnecting Headscale on a device gives its usual path back.
 - Cloudron and the apps log these visits with the address of this app, not the address of the device.
-- Devices must accept the DNS settings of Headscale, which the official Tailscale apps do by default except on Linux servers started with `--accept-dns=false`.
+- Devices must accept the DNS settings of Headscale. This is the default of the Tailscale apps, but it can be off on a device that you set up with `--accept-dns=false`.
 - It relies on Cloudron accepting connections that come from its own app network. A future Cloudron version may change this. The apps then refuse these devices again; they do not open to everyone.
 
 ## Optional Tailscale gateway
