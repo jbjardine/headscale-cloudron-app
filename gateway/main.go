@@ -362,12 +362,11 @@ func main() {
 	apiKeyFile := flag.String("api-key-file", "/app/data/ui_apikey", "Private local API key file")
 	appsPath := flag.String("apps-config", "", "App access settings file; runs the app access node instead of the gateway")
 	proxyIP := flag.String("cloudron-proxy-ip", os.Getenv("CLOUDRON_PROXY_IP"), "Address of Cloudron's reverse proxy")
-	records := flag.String("dns-records", "/app/data/apps/dns-records.json", "File that Headscale reads extra DNS records from")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *appsPath != "" {
-		if err := runApps(ctx, *appsPath, *dir, *control, *proxyIP, *records); err != nil {
+		if err := runApps(ctx, *appsPath, *dir, *control, *proxyIP); err != nil {
 			privateJSON(filepath.Join(*dir, "status.json"), status{State: "error", Message: err.Error()})
 			fmt.Fprintln(os.Stderr, "App access stopped:", err)
 			os.Exit(1)

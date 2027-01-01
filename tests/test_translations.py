@@ -192,6 +192,8 @@ class ServerMessageTests(unittest.TestCase):
         "Headscale enrollment key was not returned",
         # Caught by IpVersionManager and ConfigManager while they wait for Headscale.
         "an IPv4 address changed", "an IPv6 address is not as planned", "an IPv6 address is left",
+        # The name of a rule in the policy file, the same in every language.
+        "Cloudron apps access",
         # A name in the relay map, for the devices.
         "Headscale Embedded DERP",
         # HTTP headers and code, not sentences.

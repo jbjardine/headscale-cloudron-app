@@ -10,6 +10,7 @@
     ["devices", function () { return t("Devices"); }, [["rect", {x:3, y:4, width:18, height:13, rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
     ["keys", function () { return t("Connect a device"); }, [["path", {d:"M10 15H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M5 19h8m-4-4v4m9-7v8m-4-4h8"}]]],
     ["policy", function () { return t("Access policy"); }, [["path", {d:"M12 22c5-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 3 8 8 10Z M9 12l2 2 4-4"}]]],
+    ["apps", function () { return t("App access"); }, [["rect", {x:4, y:11, width:16, height:10, rx:2}], ["path", {d:"M8 11V7a4 4 0 0 1 7.5-2M12 15v2"}]]],
     ["gateway", function () { return t("Tailscale gateway"); }, [["path", {d:"M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"}]]],
     ["settings", function () { return t("Settings"); }, [["path", {d:"M4 7h16M4 17h16"}], ["circle", {cx:9, cy:7, r:3}], ["circle", {cx:15, cy:17, r:3}]]]
   ];

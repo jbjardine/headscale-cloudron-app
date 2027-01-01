@@ -12,7 +12,7 @@ assert(target, 'Pass a local test image, or the URL of a disposable localhost fi
 const container = 'headscale-language-browser-' + process.pid;
 const docker = (...args) => execFileSync('docker', args, {encoding: 'utf8'}).trim();
 const evidence = process.env.HEADSCALE_QA_DIR;
-const PAGES = {users: 'Users', devices: 'Devices', keys: 'Connect a device', policy: 'Access policy', gateway: 'Tailscale gateway', settings: 'Settings', console: 'Separate console'};
+const PAGES = {users: 'Users', devices: 'Devices', keys: 'Connect a device', policy: 'Access policy', apps: 'App access', gateway: 'Tailscale gateway', settings: 'Settings', console: 'Separate console'};
 const failures = [], escaped = new Set(), layout = new Map();
 
 // Every text of the page, shown or not yet, that is still an English source text.
@@ -74,7 +74,7 @@ function layoutProblems() {
     } else {
       const port = await new Promise(resolve => { const s = net.createServer();s.listen(0, '127.0.0.1', () => { const {port} = s.address();s.close(() => resolve(port)); }); });
       base = 'http://127.0.0.1:' + port;
-      const args = ['run', '-d', '--name', container, '-p', `127.0.0.1:${port}:8080`, '-e', 'CLOUDRON_APP_ORIGIN=' + base];
+      const args = ['run', '-d', '--name', container, '-p', `127.0.0.1:${port}:8080`, '-e', 'CLOUDRON_APP_ORIGIN=' + base, '-e', 'CLOUDRON_PROXY_IP=172.18.0.1'];
       if (process.env.CODEX_PROXY_CERT) args.push('-v', process.env.CODEX_PROXY_CERT + ':/run/cloud-proxy-ca.pem:ro', '-e', 'SSL_CERT_FILE=/run/cloud-proxy-ca.pem');
       docker(...args, target);
     }
@@ -173,6 +173,15 @@ function layoutProblems() {
       } else if (name === 'settings') {
         await page.locator('#relay-enabled').check();await inspectDialog('settings-relay', page.locator('#relay-save'));await cancel();
         await inspectDialog('settings-ip', page.locator('#ipv-change'));await cancel();
+      } else if (name === 'apps') {
+        // Nobody has access at first; the limits are shown before the feature is turned on.
+        await page.getByRole('switch', {name: user.name, exact: true}).waitFor();
+        assert.equal(await page.locator('.pkg-switch:checked').count(), 0);
+        await page.locator('#apps-domains').fill('cloud.example.com');
+        await inspectDialog('apps-turn-on', page.locator('#apps-save'));
+        assert.equal(await dialog.locator('li').count(), await page.locator('main .pkg-access-effects li').count());await cancel();
+        await page.getByRole('switch', {name: user.name, exact: true}).check();await page.locator('.pkg-access-row .pkg-badge-active').first().waitFor();
+        await page.getByRole('combobox', {name: 'nas', exact: true}).selectOption('deny');await inspect('apps-access', [1366, 320]);
       } else if (name === 'gateway') {
         // A refusal of the server is shown in French.
         await page.locator('#allowed-sources').fill('not-an-address');

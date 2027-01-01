@@ -109,6 +109,10 @@ def private_write(path, value):
 
 
 class GatewayManager:
+    OFF, CONNECTING = "Gateway disabled", "Connecting the gateway"
+    STOPPED = "Gateway stopped; retrying the connection"
+    FAILED = "Gateway could not start; check its keys, user and connectivity"
+
     def __init__(self, api, origin, directory="/app/data/gateway", binary="/usr/local/bin/headscale-gateway",
                  api_url="http://127.0.0.1:8081", api_key_file="/app/data/ui_apikey"):
         self.api, self.origin = api, origin
@@ -117,7 +121,7 @@ class GatewayManager:
         self.lock = threading.RLock()
         self.process = None
         self.running_settings = None
-        self.message = "Gateway disabled"
+        self.message = self.OFF
         self.start_error = False
         self.retry_at = 0
         self.stop_event = threading.Event()
@@ -132,6 +136,11 @@ class GatewayManager:
     def public(self):
         with self.lock:
             settings = self.settings()
+            return {"settings": settings, "hasOfficialKey": (self.directory / "official.key").is_file(),
+                    "status": self.status(settings)}
+
+    def status(self, settings):
+        with self.lock:
             state = {"state": "disabled" if not settings["enabled"] else "error" if self.start_error else "connecting", "message": self.message}
             if settings["enabled"] and self.process is not None and not self.start_error:
                 try:
@@ -142,10 +151,10 @@ class GatewayManager:
                               "acceptedConnections", "deniedConnections", "transferredBytes"}
                     state.update({key: value for key, value in saved.items() if key in fields})
                     if self.process.poll() is not None and state.get("state") == "running":
-                        state = {"state": "error", "message": "Gateway stopped; retrying the connection"}
+                        state = {"state": "error", "message": self.STOPPED}
                 except (FileNotFoundError, json.JSONDecodeError):
                     pass
-            return {"settings": settings, "hasOfficialKey": (self.directory / "official.key").is_file(), "status": state}
+            return state
 
     def save(self, payload):
         settings, key = validate_settings(payload)
@@ -167,7 +176,7 @@ class GatewayManager:
             private_write(self.directory / "settings.json", json.dumps(settings))
             self.stop_process()
             (self.directory / "status.json").unlink(missing_ok=True)
-            self.message = "Connecting the gateway" if settings["enabled"] else "Gateway disabled"
+            self.message = self.CONNECTING if settings["enabled"] else self.OFF
             self.start_error = False
             self.retry_at = 0
             return self.public()
@@ -201,13 +210,17 @@ class GatewayManager:
             raise ValueError("Headscale enrollment key was not returned")
         private_write(key_path, key)
 
+    def command(self):
+        return [self.binary, "--config", str(self.directory / "settings.json"), "--state-dir", str(self.directory),
+                "--headscale-url", self.origin, "--headscale-api-url", self.api_url, "--api-key-file", self.api_key_file]
+
     def tick(self):
         try:
             self._tick()
         except (OSError, ValueError, KeyError):
             with self.lock:
                 self.start_error = True
-                self.message = "Gateway could not start; check its keys, user and connectivity"
+                self.message = self.FAILED
                 self.retry_at = time.monotonic() + 30
 
     def _tick(self):
@@ -223,11 +236,9 @@ class GatewayManager:
             self.prepare_enrollment(settings)
             (self.directory / "status.json").unlink(missing_ok=True)
             # Keys are read from private files, never command-line arguments.
-            self.process = subprocess.Popen([self.binary, "--config", str(self.directory / "settings.json"),
-                                             "--state-dir", str(self.directory), "--headscale-url", self.origin,
-                                             "--headscale-api-url", self.api_url, "--api-key-file", self.api_key_file])
+            self.process = subprocess.Popen(self.command())
             self.running_settings = settings
-            self.message = "Connecting the gateway"
+            self.message = self.CONNECTING
             self.start_error = False
             self.retry_at = time.monotonic() + 150
 

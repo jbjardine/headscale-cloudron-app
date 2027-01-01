@@ -7,16 +7,20 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/client/tailscale/apitype"
@@ -24,17 +28,21 @@ import (
 )
 
 // The apps router lets chosen Headscale devices open Cloudron apps that
-// require a VPN. Devices resolve the listed names to this node; it passes the
-// encrypted connection on to Cloudron's reverse proxy from inside the app's
-// container. Nobody has access until a user or device is listed, whatever the
-// access policy says, and names that are not listed are never forwarded.
+// require a VPN. Headscale sends the devices here to resolve the listed names.
+// A device with access gets this node's address, and its encrypted connection
+// is passed on to Cloudron's reverse proxy from inside the app's container.
+// Any other device gets the usual address, as if this node did not exist.
+// Nobody has access until a device is listed, whatever the access
+// policy says, and names that are not listed are never forwarded.
 
 type appsConfig struct {
-	Enabled            bool     `json:"enabled"`
-	HeadscaleUserID    string   `json:"headscaleUserId"`
-	Domains            []string `json:"domains"`
-	AllowedUserIDs     []string `json:"allowedUserIds"`
+	Enabled         bool     `json:"enabled"`
+	HeadscaleUserID string   `json:"headscaleUserId"`
+	Domains         []string `json:"domains"`
+	// Devices can ask for a removed name until they hear from Headscale again.
+	FormerDomains      []string `json:"formerDomains"`
 	AllowedNodeIDs     []string `json:"allowedNodeIds"`
+	Resolver           string   `json:"resolver"`
 	MaxConnections     int      `json:"maxConnections"`
 	IdleTimeoutSeconds int      `json:"idleTimeoutSeconds"`
 }
@@ -57,15 +65,20 @@ func loadAppsConfig(path, controlURL string) (appsConfig, error) {
 	if err != nil || control.Hostname() == "" {
 		return c, errors.New("invalid coordination address")
 	}
-	if !c.Enabled || c.MaxConnections < 1 || c.MaxConnections > 4096 || c.IdleTimeoutSeconds < 30 || c.IdleTimeoutSeconds > 86400 || len(c.Domains) > 256 {
+	if !c.Enabled || c.MaxConnections < 1 || c.MaxConnections > 4096 || c.IdleTimeoutSeconds < 30 || c.IdleTimeoutSeconds > 86400 || len(c.Domains) > 256 || len(c.FormerDomains) > 1024 {
 		return c, errors.New("invalid limits")
 	}
-	for _, id := range append(append([]string{c.HeadscaleUserID}, c.AllowedUserIDs...), c.AllowedNodeIDs...) {
+	if c.Resolver != "" {
+		if ip, err := netip.ParseAddr(c.Resolver); err != nil || ip.Zone() != "" {
+			return c, errors.New("invalid DNS server")
+		}
+	}
+	for _, id := range append([]string{c.HeadscaleUserID}, c.AllowedNodeIDs...) {
 		if n, err := strconv.ParseUint(id, 10, 64); err != nil || n == 0 {
 			return c, errors.New("invalid user or device")
 		}
 	}
-	for _, name := range c.Domains {
+	for _, name := range slices.Concat(c.Domains, c.FormerDomains) {
 		if !hostName.MatchString(name) {
 			return c, errors.New("invalid app domain")
 		}
@@ -77,13 +90,24 @@ func loadAppsConfig(path, controlURL string) (appsConfig, error) {
 	return c, nil
 }
 
+// appsAccess is replaced as a whole when the settings file changes.
+type appsAccess struct {
+	domains, former, nodes map[string]bool
+	resolver               string
+}
+
+func newAppsAccess(c appsConfig) *appsAccess {
+	return &appsAccess{domains: set(c.Domains), former: set(c.FormerDomains), nodes: set(c.AllowedNodeIDs), resolver: c.Resolver}
+}
+
 type appsRouter struct {
-	whois   func(context.Context, string) (*apitype.WhoIsResponse, error)
-	dial    func(context.Context) (net.Conn, error)
-	domains map[string]bool
-	users   map[string]bool
-	nodes   map[string]bool
-	f       *forwarder
+	whois  func(context.Context, string) (*apitype.WhoIsResponse, error)
+	dial   func(context.Context) (net.Conn, error)
+	access atomic.Pointer[appsAccess]
+	f      *forwarder
+
+	mu   sync.Mutex
+	open map[net.Conn]string // Admitted connections and the app each one is for.
 }
 
 func set(values []string) map[string]bool {
@@ -94,19 +118,25 @@ func set(values []string) map[string]bool {
 	return result
 }
 
-// permitted uses the identity that WireGuard proved for this connection. A
-// tagged device belongs to no user, so only its own entry can admit it.
+// permitted uses the identity that WireGuard proved for this connection. The
+// console works out which devices have access, from its users, groups and devices.
 func (a *appsRouter) permitted(ctx context.Context, remote string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	who, err := a.whois(ctx, remote)
-	if err != nil || who == nil || who.Node == nil || who.UserProfile == nil {
-		return false
+	return err == nil && who != nil && who.Node != nil && a.access.Load().nodes[strconv.FormatInt(int64(who.Node.ID), 10)]
+}
+
+// recheck closes the connections whose device or app lost access.
+func (a *appsRouter) recheck(ctx context.Context) {
+	a.mu.Lock()
+	open := maps.Clone(a.open)
+	a.mu.Unlock()
+	for conn, name := range open {
+		if !a.access.Load().domains[name] || !a.permitted(ctx, conn.RemoteAddr().String()) {
+			conn.Close()
+		}
 	}
-	if a.nodes[strconv.FormatInt(int64(who.Node.ID), 10)] {
-		return true
-	}
-	return len(who.Node.Tags) == 0 && a.users[strconv.FormatInt(int64(who.UserProfile.ID), 10)]
 }
 
 type helloConn struct {
@@ -143,10 +173,21 @@ func (a *appsRouter) handle(ctx context.Context, incoming net.Conn) {
 		return
 	}
 	name, hello, err := serverName(incoming)
-	if err != nil || !a.domains[name] {
+	if err != nil || !a.access.Load().domains[name] {
 		a.f.stats.denied.Add(1)
 		return
 	}
+	a.mu.Lock()
+	if a.open == nil {
+		a.open = map[net.Conn]string{}
+	}
+	a.open[incoming] = name
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.open, incoming)
+		a.mu.Unlock()
+	}()
 	dialCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	outgoing, err := a.dial(dialCtx)
 	cancel()
@@ -189,7 +230,7 @@ func (a *appsRouter) redirect(w http.ResponseWriter, r *http.Request) {
 	if host, _, err := net.SplitHostPort(name); err == nil {
 		name = host
 	}
-	if !a.domains[name] || !a.permitted(r.Context(), r.RemoteAddr) {
+	if !a.access.Load().domains[name] || !a.permitted(r.Context(), r.RemoteAddr) {
 		a.f.stats.denied.Add(1)
 		http.Error(w, "Access to this app is not enabled for this device.", http.StatusForbidden)
 		return
@@ -197,28 +238,7 @@ func (a *appsRouter) redirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "https://"+name+r.URL.RequestURI(), http.StatusPermanentRedirect)
 }
 
-// dnsRecords is the file named by Headscale's dns.extra_records_path, which
-// Headscale watches. Without records, devices use the public addresses again.
-func dnsRecords(path string, domains []string, ips []netip.Addr) error {
-	type record struct {
-		Name  string `json:"name"`
-		Type  string `json:"type"`
-		Value string `json:"value"`
-	}
-	records := []record{}
-	for _, name := range domains {
-		for _, ip := range ips {
-			kind := "A"
-			if ip.Is6() {
-				kind = "AAAA"
-			}
-			records = append(records, record{name, kind, ip.String()})
-		}
-	}
-	return privateJSON(path, records)
-}
-
-func runApps(ctx context.Context, configPath, dir, controlURL, proxyIP, recordsPath string) error {
+func runApps(ctx context.Context, configPath, dir, controlURL, proxyIP string) error {
 	c, err := loadAppsConfig(configPath, controlURL)
 	if err != nil {
 		return errors.New("invalid app access settings")
@@ -256,9 +276,10 @@ func runApps(ctx context.Context, configPath, dir, controlURL, proxyIP, recordsP
 	}
 	dialer := &net.Dialer{}
 	target := netip.AddrPortFrom(proxy, 443).String()
-	a := &appsRouter{whois: local.WhoIs, domains: set(c.Domains), users: set(c.AllowedUserIDs), nodes: set(c.AllowedNodeIDs),
+	a := &appsRouter{whois: local.WhoIs,
 		dial: func(ctx context.Context) (net.Conn, error) { return dialer.DialContext(ctx, "tcp", target) },
 		f:    &forwarder{slots: make(chan struct{}, c.MaxConnections), idle: time.Duration(c.IdleTimeoutSeconds) * time.Second, stats: &counters{}}}
+	a.access.Store(newAppsAccess(c))
 	secure, err := node.Listen("tcp", ":443")
 	if err != nil {
 		return err
@@ -274,11 +295,27 @@ func runApps(ctx context.Context, configPath, dir, controlURL, proxyIP, recordsP
 	defer servers.Wait()
 	defer web.Close()
 	defer secure.Close()
-	if err := dnsRecords(recordsPath, c.Domains, up.TailscaleIPs); err != nil {
-		return errors.New("Could not publish the app names")
+	names := &appsDNS{router: a, ips: up.TailscaleIPs, slots: make(chan struct{}, 256)}
+	for _, ip := range up.TailscaleIPs {
+		address := netip.AddrPortFrom(ip, 53).String()
+		packets, err := node.ListenPacket("udp", address)
+		if err != nil {
+			return err
+		}
+		defer packets.Close()
+		streams, err := node.Listen("tcp", address)
+		if err != nil {
+			return err
+		}
+		defer streams.Close()
+		servers.Go(func() { names.servePackets(ctx, packets) })
+		servers.Go(func() { names.serveStreams(ctx, streams) })
 	}
-	defer dnsRecords(recordsPath, nil, nil)
-	s.State, s.Message = "running", "Only the listed apps are reachable, by the chosen users and devices"
+	s.State, s.Message = "running", "Only the listed apps are reachable, by the chosen devices"
+	applied := c
+	// The console changes access while this runs.
+	settings := time.NewTicker(time.Second)
+	defer settings.Stop()
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -289,7 +326,19 @@ func runApps(ctx context.Context, configPath, dir, controlURL, proxyIP, recordsP
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-settings.C:
+			next, err := loadAppsConfig(configPath, controlURL)
+			if err != nil || reflect.DeepEqual(next, applied) {
+				continue
+			}
+			if next.HeadscaleUserID != c.HeadscaleUserID || next.MaxConnections != c.MaxConnections || next.IdleTimeoutSeconds != c.IdleTimeoutSeconds {
+				return errors.New("the node settings changed")
+			}
+			applied = next
+			a.access.Store(newAppsAccess(next))
+			a.recheck(ctx)
 		case <-ticker.C:
+			a.recheck(ctx)
 		}
 	}
 }
