@@ -49,8 +49,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
       t("Open each app at its usual address. If an allowed device still gets “VPN required”, turn off the secure DNS provider chosen in its browser. On Apple devices, also try without iCloud Private Relay."),
       t("A device without access keeps its usual path, including from the IP addresses allowed in Cloudron."),
       t("While this Headscale app is stopped, connected devices cannot find the listed apps, whatever their access. Disconnecting Headscale on a device brings back its usual path."),
-      t("In the logs of Cloudron and of the apps, these visits come from the address of this app, not of the device."),
-      t("Tried with Linux devices only. Check a Mac, Windows, iPhone or Android device before you rely on it.")
+      t("In the logs of Cloudron and of the apps, these visits come from the address of this app, not of the device.")
     ];
     if (data.ruleNeeded) list.push(t("Your access rules keep devices from asking the node. The rule “Cloudron apps access” will be added: it opens only this node, which then checks each device."));
     return list;

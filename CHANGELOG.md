@@ -4,7 +4,7 @@
 
 - Let chosen Headscale devices open your Cloudron apps set to **Require VPN**, from the new **App access** page. It is optional and off by default. It does not replace the Cloudron VPN, which keeps working beside it, and it is not an exit node.
 - Turn access on or off for a user, a group or one device. Nobody has access at first, and a device added later waits for your choice. A device without access keeps its usual path to the apps.
-- Read the limits before turning it on: one access covers all your apps that require the VPN, connected devices cannot find the listed apps while Headscale is stopped, and only Linux devices were tried.
+- Read the limits before turning it on: one access covers all your apps that require the VPN, and connected devices cannot find the listed apps while Headscale is stopped.
 
 ## 1.2.0 - 2026-12-30
 

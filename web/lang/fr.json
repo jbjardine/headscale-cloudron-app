@@ -753,7 +753,6 @@
   "Tick this to make it match your changes. Otherwise it stays as it is.": "Cochez cette case pour l’aligner sur vos modifications. Sinon, elle reste telle quelle.",
   "Tick this to make them match your changes, as one rule. Otherwise they stay as they are.": "Cochez cette case pour aligner ces règles sur vos modifications, en une seule règle. Sinon, elles restent telles quelles.",
   "Today every machine can reach every other machine. Once you apply this, only the connections in your rules are allowed. Everything else between machines stops.": "Aujourd’hui, chaque machine peut joindre toutes les autres. Une fois ces modifications appliquées, seules les connexions prévues par vos règles seront autorisées. Toutes les autres connexions entre machines seront coupées.",
-  "Tried with Linux devices only. Check a Mac, Windows, iPhone or Android device before you rely on it.": "Essayé seulement avec des appareils Linux. Vérifiez un Mac, un PC Windows, un iPhone ou un Android avant de compter dessus.",
   "Turn IPv4 back on": "Réactiver IPv4",
   "Turn IPv4 back on for {targets}": "Réactiver IPv4 pour {targets}",
   "Turn IPv6 back on": "Réactiver IPv6",
