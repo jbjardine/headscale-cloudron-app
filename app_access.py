@@ -520,9 +520,16 @@ class AppAccessManager(ConfigManager):
         except Exception:
             self._update(**{name: before[name] for name in SETUP})
             self.refresh()
-            if not before["enabled"] and self._settings()["published"]["rule"]:
-                with contextlib.suppress(OSError, SettingsError):
-                    self._set_rule([])
+            published, rule = self._settings()["published"], before["published"]["rule"]
+            with contextlib.suppress(OSError, SettingsError):
+                if not before["enabled"]:
+                    if published["rule"]:
+                        self._set_rule([])
+                elif published["address"] == before["published"]["address"] and _has_address(nodes, before["nodeAddress"]):
+                    # Devices still ask the previous node, which comes back.
+                    self._update(nodeAddress=before["nodeAddress"])
+                    if published["rule"] != rule:
+                        self._set_rule(rule["addresses"] if rule else [])
             raise
         self._update(**setup)
         self.refresh()

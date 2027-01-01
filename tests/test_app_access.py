@@ -235,8 +235,9 @@ class AppAccessTests(unittest.TestCase):
         self.assertFalse(self.manager.public()["settings"]["enabled"])
 
     def test_a_failed_change_of_node_can_be_repaired_by_saving_again(self):
+        self.policy_file.write_text('{"acls": []}')
         self.turn_on()
-        before, published = self.config.read_text(), self.manager._settings()["published"]["address"]
+        before, state, rules = self.config.read_text(), self.manager._settings(), json.loads(self.policy_file.read_text())
         moved, apply = ["100.64.0.10"], self.manager._apply
         self.nodes.append({**self.device(10, 1, time.time()), "ipAddresses": moved})
         self.manager._apply = Mock(side_effect=SettingsError(503, "Headscale did not start"))
@@ -244,10 +245,13 @@ class AppAccessTests(unittest.TestCase):
             with self.assertRaisesRegex(SettingsError, "did not start"):
                 self.turn_on(headscaleUserId="2")
             self.assertEqual(self.config.read_text(), before)
-            self.assertEqual(self.manager._settings()["published"]["address"], published)
+            self.assertEqual(self.manager._settings(), state)
+            self.assertEqual(json.loads(self.policy_file.read_text()), rules)
             self.manager._apply = apply
             self.turn_on(headscaleUserId="2")
         self.assertEqual(self.split(), {"kuma.example.com": moved})
+        self.assertIn(moved[0], self.policy_file.read_text())
+        self.assertNotIn(NODE[0] + ":", self.policy_file.read_text())
 
     def test_a_node_deleted_in_headscale_is_reported_and_enrolled_again(self):
         self.turn_on()
