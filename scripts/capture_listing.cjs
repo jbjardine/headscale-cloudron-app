@@ -116,6 +116,26 @@ const gateway = {
   }
 };
 
+// App access, with the state and message written by gateway/apps.go: two users are on, one device is blocked
+// and one was added after its user was turned on.
+const appUsers = ['alex', 'camille'], appChoices = {'living-room-tv': 'deny', 'design-laptop': 'allow'}, appWaiting = ['travel-tablet'];
+const appAccess = {
+  available: true, problem: '', ruleNeeded: false, groupsReadable: true,
+  settings: {enabled: true, headscaleUserId: users.find(user => user.name === 'infra').id,
+    domains: ['cloud.example.com', 'photos.example.com', 'wiki.example.com'], resolver: ''},
+  status: {state: 'running', message: 'Only the listed apps are reachable, by the chosen devices'},
+  groups: Object.entries(policyDocument.groups).map(([id, members]) => ({id, name: id.replace('group:', ''), on: false, exists: true,
+    members: members.map(member => member.replace('@', ''))})),
+  users: users.map(user => ({id: user.id, name: user.name, on: appUsers.includes(user.name),
+    devices: nodes.filter(node => node.user === user).length})),
+  devices: nodes.map(node => {
+    const tagged = node.tags.length > 0, choice = appChoices[node.name] || 'auto', given = !tagged && appUsers.includes(node.user.name);
+    const waiting = given && appWaiting.includes(node.name), inherited = given && !waiting;
+    return {id: node.id, name: node.name, user: tagged ? '' : node.user.name, userId: tagged ? '' : node.user.id, tagged, choice, inherited,
+      waiting, access: choice === 'allow' || choice === 'auto' && inherited, online: node.online};
+  }).sort((a, b) => by(a.user, b.user) || by(a.name, b.name))
+};
+
 function packageInfo() {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'CloudronManifest.json'), 'utf8'));
   const ui = /HEADSCALE_UI_VERSION=(\S+)/.exec(fs.readFileSync(path.join(ROOT, 'Dockerfile'), 'utf8'));
@@ -135,6 +155,7 @@ function apiResponse(method, url) {
     }
     case 'package/info': return packageInfo();
     case 'package/gateway': return gateway;
+    case 'package/apps': return appAccess;
     case 'package/policy': return {document: policyDocument, revision: 'e3'.repeat(32), rollbackAvailable: true, implicitAllowAll: false};
     case 'package/relay': return {editable: true, revision: 'b4'.repeat(32), enabled: false, running: false, ipv4: '', ipv6: '', publicRelays: true,
       verifyClients: true, otherMaps: 0, stunPort: 3479, regionId: 999, stunUnreached: null};
@@ -207,6 +228,9 @@ const SHOTS = [
     await dialog.getByLabel('Which system accounts?', {exact: true}).selectOption('autogroup:nonroot');
     await dialog.getByRole('heading', {name: 'Allow SSH access', exact: true}).click();
   }},
+  {name: 'app-access', view: 'apps', viewport: {width: 1366, height: 1200}, docs: 'app-access.png', async steps(page) {
+    await page.locator('#apps-status').getByText('On', {exact: true}).waitFor();
+  }},
   {name: 'gateway', view: 'gateway', fit: true, async steps(page) {
     await page.locator('#connection-status').getByText('running', {exact: true}).waitFor();
   }},
@@ -214,7 +238,8 @@ const SHOTS = [
     await page.getByText('Advanced options').first().click();
     await page.getByText('Headscale is responding.').waitFor();
   }},
-  {name: 'mobile-devices', view: 'devices', viewport: PHONE},
+  {name: 'mobile-devices', view: 'devices', viewport: {width: 390, height: 1000}},
+  {name: 'mobile-app-access', view: 'apps', viewport: PHONE, fit: true},
   {name: 'mobile-connect-device', view: 'keys', viewport: PHONE, steps: connect('ios')},
   {name: 'mobile-connect-device-full', view: 'keys', viewport: PHONE, fit: true, steps: connect('ios')}
 ];

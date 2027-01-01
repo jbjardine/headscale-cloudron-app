@@ -60,6 +60,10 @@ cloudron install --location headscale --versions-url https://raw.githubuserconte
 
 ![Allow SSH access form with the operations group, devices tagged server and regular system accounts selected](docs/screenshots/ssh-access.png)
 
+**App access** chooses who may open the Cloudron apps that require a VPN.
+
+![App access screen with two users turned on, one device always blocked and the access of each device](docs/screenshots/app-access.png)
+
 The console also has a dark theme.
 
 ![Devices screen in the dark theme](docs/screenshots/devices-dark.png)
