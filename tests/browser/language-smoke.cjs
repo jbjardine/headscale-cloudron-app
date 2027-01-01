@@ -74,7 +74,8 @@ function layoutProblems() {
     } else {
       const port = await new Promise(resolve => { const s = net.createServer();s.listen(0, '127.0.0.1', () => { const {port} = s.address();s.close(() => resolve(port)); }); });
       base = 'http://127.0.0.1:' + port;
-      const args = ['run', '-d', '--name', container, '-p', `127.0.0.1:${port}:8080`, '-e', 'CLOUDRON_APP_ORIGIN=' + base, '-e', 'CLOUDRON_PROXY_IP=172.18.0.1'];
+      const args = ['run', '-d', '--name', container, '-p', `127.0.0.1:${port}:8080`, '-e', 'CLOUDRON_APP_ORIGIN=' + base,
+        '-e', 'CLOUDRON_PROXY_IP=' + docker('network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}')];
       if (process.env.CODEX_PROXY_CERT) args.push('-v', process.env.CODEX_PROXY_CERT + ':/run/cloud-proxy-ca.pem:ro', '-e', 'SSL_CERT_FILE=/run/cloud-proxy-ca.pem');
       docker(...args, target);
     }
