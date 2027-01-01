@@ -15,6 +15,7 @@ Headscale connects your computers, phones and servers in a private VPN that you 
 - **Choose IP versions.** Turn off VPN IPv4 for a user, a group, a tag or a machine, or [use IPv4 only](#ipv4-only) on the whole network and keep the IPv6 addresses for later.
 - **Move a machine to another user.** The machine signs in again, and the console helps you carry over its routes and name.
 - **Administer it from Cloudron.** Cloudron sign-in protects the console, and the database, configuration and keys are part of Cloudron backups. With Cloudron 10 or later, you can [put the console behind the Cloudron VPN](#put-the-console-behind-the-cloudron-vpn).
+- **Open apps that require a VPN.** Choose the users, groups and devices that may open Cloudron apps set to **Require VPN**. This is [an extra access](#open-cloudron-apps-that-require-a-vpn), off by default, and does not replace the Cloudron VPN.
 - **Add optional parts.** A [TCP gateway](#optional-tailscale-gateway) from an official Tailscale network and an embedded [DERP relay](#embedded-derp-and-stun) are included and off by default. The relay is turned on from Settings.
 
 Headscale is an independent project, not affiliated with Tailscale.
@@ -59,6 +60,10 @@ cloudron install --location headscale --versions-url https://raw.githubuserconte
 
 ![Allow SSH access form with the operations group, devices tagged server and regular system accounts selected](docs/screenshots/ssh-access.png)
 
+**App access** chooses who may open the Cloudron apps that require a VPN.
+
+![App access screen with two users turned on, one device always blocked and the access of each device](docs/screenshots/app-access.png)
+
 The console also has a dark theme.
 
 ![Devices screen in the dark theme](docs/screenshots/devices-dark.png)
@@ -75,7 +80,7 @@ node scripts/render_banners.cjs
 
 The console is available in English and French. It follows the language of the browser; pick another one in the navigation or in Settings. The choice is kept in this browser and does not affect other people. Cloudron does not document a way to pass its own language to apps, so it is not used. To add a language, copy `web/lang/fr.json`, translate it and add its name in `web/language.js`; `tests/test_translations.py` lists missing texts.
 
-Users, Devices, Connect a device, Access policy, Tailscale gateway and Settings share one navigation, layout and saved theme. Devices are grouped by user by default; search, user filtering, sorting and persistent group folding are available. Open a user to see their machines and recent active keys. Full key history is under **Advanced options** on the device connection page. Complete secrets appear only when a key is created. Settings tests the server connection without asking for a browser-side API key.
+Users, Devices, Connect a device, Access policy, App access, Tailscale gateway and Settings share one navigation, layout and saved theme. Devices are grouped by user by default; search, user filtering, sorting and persistent group folding are available. Open a user to see their machines and recent active keys. Full key history is under **Advanced options** on the device connection page. Complete secrets appear only when a key is created. Settings tests the server connection without asking for a browser-side API key.
 
 Navigation between these pages updates the current view in place and supports the browser's Back and Forward buttons. The color mode and the language are available in the navigation. Leaving the access policy or gateway page with unsaved changes prompts for confirmation.
 
@@ -127,6 +132,34 @@ The browser API supports administration while keeping the package's Headscale AP
 Cloudron 10.2 and later offer a per-app **Bot protection** setting. It is [not available for apps with Cloudron proxy authentication](https://docs.cloudron.io/apps/#bot-protection), so it does not appear for this package: `/web` and its API already require Cloudron sign-in.
 
 The coordination endpoints stay public because devices must reach them to connect and enroll. Headscale's `robots.txt` asks crawlers not to index the site. To restrict the console further, use the [separate console](docs/console-separee.md) and enable **Require VPN** (Cloudron 10 or later) on that app only. Do not enable it on the coordination app: devices need to reach it before they have a VPN connection.
+
+## Open Cloudron apps that require a VPN
+
+Cloudron can limit an app to its own VPN with **Access control → Require VPN** (Cloudron 10 or later). **App access** lets the Headscale devices you choose open these apps too.
+
+**This does not replace the Cloudron VPN.** It is a second, optional access. Keep the VPN app chosen in Cloudron and the devices that use it: both work side by side. It opens the listed apps only; it is not an exit node, and web browsing does not go through your Cloudron.
+
+1. In Cloudron, keep your VPN app under **Network → VPN protection** and enable **Require VPN** on each app to protect. Do not enable it on this Headscale app.
+2. Open **App access** in the console and turn on the users, groups or devices that may open these apps. Nobody has access at first.
+3. Enter the addresses of the apps, such as `cloud.example.com`, then choose **Turn on** and read the limits shown.
+
+A user or a group gives access to the devices it has at that moment. A device added later waits for your choice. One device can also be always allowed or always blocked. These changes apply within seconds, close the connections of a device that loses access and do not restart Headscale. Turning the feature on or off, or changing the list of apps, restarts Headscale once or twice.
+
+On an allowed device with Headscale connected, open each app at its usual address in the browser; nothing else to type or install. If the browser still shows “VPN required”:
+
+- Turn on **Use Tailscale DNS settings** in the Tailscale app of the device (`tailscale set --accept-dns=true` in a terminal).
+- Turn off the secure DNS provider chosen in the browser (Chrome, Edge, Brave), or go back to **Default protection** in Firefox. A provider chosen there ignores the DNS settings of Headscale, so the browser takes the public path. The automatic setting of Chrome worked in our tests.
+- On Apple devices, try without iCloud Private Relay for that network.
+
+How it works: a node named `cloudron-apps` joins your Headscale network, and Headscale asks devices to look up the listed addresses there. A device with access receives the address of the node, which passes the encrypted connection to Cloudron without opening it. Another device receives the usual address, so its usual path keeps working, including from IP addresses allowed in Cloudron. If your access rules do not let every device reach the node, the package adds a rule named “Cloudron apps access” and removes it when you turn the feature off.
+
+Know these limits first:
+
+- Access is one badge for all your apps that require the VPN. A device with access could, by cheating, reach one that is not in the list. The sign-in of each app remains the second lock.
+- While this Headscale app is stopped, connected devices cannot find the listed apps, with or without access. Disconnecting Headscale on a device gives its usual path back.
+- Cloudron and the apps log these visits with the address of this app, not the address of the device.
+- Devices must accept the DNS settings of Headscale. This is the default of the Tailscale apps, but it can be off on a device that you set up with `--accept-dns=false`.
+- It relies on Cloudron accepting connections that come from its own app network. A future Cloudron version may change this. The apps then refuse these devices again; they do not open to everyone.
 
 ## Optional Tailscale gateway
 

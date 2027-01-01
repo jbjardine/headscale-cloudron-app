@@ -127,7 +127,7 @@ def main():
             gateway = api("GET", "/web/api/v1/package/gateway")
             assert not gateway["settings"]["enabled"] and not gateway["hasOfficialKey"], "Gateway should be disabled on installation"
             api("PUT", "/web/api/v1/package/gateway", gateway["settings"])
-            for path in ("/web/keys.html", "/web/gateway.html", "/web/package-ui.js", "/web/devices.html"):
+            for path in ("/web/keys.html", "/web/gateway.html", "/web/apps.html", "/web/package-ui.js", "/web/devices.html"):
                 with http.open(base + path) as response:
                     assert response.status == 200 and response.read(), "Missing packaged UI asset"
                     assert response.headers["Cache-Control"] == "no-cache", "UI asset may be reused without a check"

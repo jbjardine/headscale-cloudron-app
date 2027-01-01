@@ -29,6 +29,7 @@ Headscale connects your computers, phones and servers in a private VPN that you 
 ## Optional parts, off by default
 
 - Tailscale gateway: forward selected TCP ports from an official Tailscale network to your Headscale machines.
+- App access: let chosen users, groups and devices open your Cloudron apps set to **Require VPN**. It is an extra access: it does not replace the Cloudron VPN, which keeps working beside it, and it is not an exit node. Nobody has access until you allow it.
 - DERP relay: run your own relay for devices that cannot connect directly. Turn it on in Settings, which checks the change and puts the previous configuration back if Headscale does not restart. By default, devices use Tailscale's public relays.
 
 ## Good to know

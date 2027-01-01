@@ -5,7 +5,7 @@
   "description": "file://DESCRIPTION.md",
   "tagline": "Self-hosted VPN control server for Tailscale devices",
   "manifestVersion": 2,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "upstreamVersion": "0.29.9",
   "website": "https://headscale.net/",
   "documentationUrl": "https://github.com/jbjardine/headscale-cloudron-app#readme",
@@ -27,7 +27,8 @@
     "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/02-connect.png",
     "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/03-access.png",
     "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/04-devices.png",
-    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/05-gateway.png"
+    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/05-gateway.png",
+    "https://raw.githubusercontent.com/jbjardine/headscale-cloudron-app/main/docs/listing/06-apps.png"
   ],
   "minBoxVersion": "9.1.0",
   "packagerName": "jbjardine",

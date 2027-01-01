@@ -446,12 +446,13 @@ const {chromium} = require('playwright');
     await context.unroute('**/web/api/v1/node');
     savedGateway.settings.rules = [{nodeId: fixtureNodes[0].id, targetIp: fixtureNodes[0].ipAddresses[0], targetPort: 445, listenPort: 1445}];
     assert((await request.put(base + '/web/api/v1/package/gateway', {headers: {'X-Headscale-UI': '1'}, data: savedGateway.settings})).ok());
-    const pages = [['users', 'Users'], ['devices', 'Devices'], ['keys', 'Connect a device'], ['policy', 'Access policy'], ['gateway', 'Tailscale gateway'], ['settings', 'Settings']];
+    const pages = [['users', 'Users'], ['devices', 'Devices'], ['keys', 'Connect a device'], ['policy', 'Access policy'], ['apps', 'App access'], ['gateway', 'Tailscale gateway'], ['settings', 'Settings']];
     const ready = async name => {
       if (name === 'users') await page.waitForFunction(() => document.getElementById('refresh-users')?.disabled === false);
       if (name === 'devices') await page.waitForFunction(() => document.getElementById('refresh-devices')?.disabled === false);
       if (name === 'keys') await page.getByRole('heading', {name: 'Connect a device', exact: true}).waitFor();
       if (name === 'policy') await page.waitForFunction(() => document.getElementById('add-group')?.disabled === false);
+      if (name === 'apps') await page.waitForFunction(() => document.getElementById('apps-domains')?.disabled === false);
       if (name === 'gateway') await page.waitForFunction(() => document.getElementById('save')?.disabled === false);
       if (name === 'settings') await page.getByText('Connected', {exact: true}).waitFor();
     };

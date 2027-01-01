@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Renders docs/listing/banners.html to the five store listing images.
+// Renders docs/listing/banners.html to the store listing images.
 // Usage: node scripts/render_banners.cjs [banner-id ...]
 "use strict";
 
