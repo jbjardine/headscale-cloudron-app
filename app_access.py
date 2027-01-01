@@ -202,6 +202,7 @@ class AppAccessManager(ConfigManager):
         self.file_lock = threading.RLock()
         self.setup_lock = threading.Lock()
         self.stop_event = threading.Event()
+        self.last_groups = {}
 
     # Settings
 
@@ -248,8 +249,9 @@ class AppAccessManager(ConfigManager):
         if document is None:
             return None
         groups = document.get("groups")
-        return {name: members for name, members in groups.items() if isinstance(members, list)} \
+        self.last_groups = {name: members for name, members in groups.items() if isinstance(members, list)} \
             if isinstance(groups, dict) else {}
+        return self.last_groups
 
     # Access
 
@@ -298,7 +300,9 @@ class AppAccessManager(ConfigManager):
         users, nodes = self._objects()
         groups = self._groups() if self._settings()["groups"] else {}
         if groups is None:
-            return  # The policy is being replaced, or is unreadable: look again later.
+            # The policy is being replaced, or is unreadable. Groups stay as they
+            # were last read, and access taken away by hand still goes at once.
+            groups = self.last_groups
         with self.file_lock:
             settings = self._settings()
             own, devices = self._current_entries(settings, users, nodes)
@@ -390,7 +394,14 @@ class AppAccessManager(ConfigManager):
                     raise SettingsError(409, "The configuration changed; reload before applying")
                 # Before the change: names of an interrupted one must be found again.
                 self._update(published={**published, "domains": sorted(mine | set(domains)), "address": address or published["address"]})
-                self._apply(raw, candidate)
+                try:
+                    self._apply(raw, candidate)
+                except Exception:
+                    # Back to the previous file: its names must be found again too.
+                    with contextlib.suppress(OSError, SettingsError):
+                        if self._load()[0] == raw:
+                            self._update(published=published)
+                    raise
         settings = self._settings()
         former = {name: until for name, until in settings["former"].items() if until > time.time()}
         former.update((name, time.time() + FORMER_SECONDS) for name in mine - set(domains))
@@ -531,7 +542,7 @@ class AppAccessManager(ConfigManager):
         own, devices = self._current_entries(settings, users, nodes)
         settings = {**settings, "users": own, "devices": devices}
         published = settings["published"]
-        shown = self._describe(settings, groups, users, nodes)
+        shown = self._describe(settings, self.last_groups if groups is None else groups, users, nodes)
         names = set(groups or {}) | set(settings["groups"])
         status = self.node.status({"enabled": True}) if settings["enabled"] else {"state": "disabled", "message": AppNode.OFF}
         problem = ""

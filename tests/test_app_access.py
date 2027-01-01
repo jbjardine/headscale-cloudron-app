@@ -162,6 +162,24 @@ class AppAccessTests(unittest.TestCase):
         self.choose("group", "group:team", "allow")
         self.policy._parse = Mock(side_effect=SettingsError(400, "unreadable"))
         self.assertEqual(self.allowed(), ["2", "3"])
+        self.assertEqual([item["id"] for item in self.manager.public()["devices"] if item["access"]], ["2", "3"])
+
+    def test_access_can_be_taken_away_while_the_policy_is_unreadable(self):
+        self.policy_file.write_text(json.dumps({"groups": {"group:team": ["bob@"]}}))
+        self.turn_on()
+        self.choose("group", "group:team", "allow")
+        self.choose("user", "1", "allow")
+        self.choose("device", "4", "allow")
+        self.assertEqual(self.allowed(), ["1", "2", "3", "4"])
+        self.policy._parse = Mock(side_effect=SettingsError(400, "unreadable"))
+        for kind, number, access, left in (("device", "2", "deny", ["1", "3", "4"]), ("device", "4", "auto", ["1", "3"]),
+                                           ("user", "1", "auto", ["3"]), ("group", "group:team", "auto", [])):
+            with self.subTest(kind=kind, number=number):
+                self.choose(kind, number, access)
+                self.assertEqual(self.node.settings()["allowedNodeIds"], left)
+        self.choose("device", "4", "allow")
+        self.turn_off()
+        self.assertEqual(self.node.settings()["allowedNodeIds"], [])
 
     def test_turning_on_and_off_restores_the_configuration(self):
         before, rules = self.config.read_text(), {"acls": [{"action": "accept", "src": ["alice@"], "dst": ["bob@:22"]}]}
@@ -215,6 +233,21 @@ class AppAccessTests(unittest.TestCase):
         self.assertEqual(self.config.read_text(), before)
         self.assertEqual(json.loads(self.policy_file.read_text()), {"acls": []})
         self.assertFalse(self.manager.public()["settings"]["enabled"])
+
+    def test_a_failed_change_of_node_can_be_repaired_by_saving_again(self):
+        self.turn_on()
+        before, published = self.config.read_text(), self.manager._settings()["published"]["address"]
+        moved, apply = ["100.64.0.10"], self.manager._apply
+        self.nodes.append({**self.device(10, 1, time.time()), "ipAddresses": moved})
+        self.manager._apply = Mock(side_effect=SettingsError(503, "Headscale did not start"))
+        with patch.object(self.manager, "_node_addresses", return_value=moved):
+            with self.assertRaisesRegex(SettingsError, "did not start"):
+                self.turn_on(headscaleUserId="2")
+            self.assertEqual(self.config.read_text(), before)
+            self.assertEqual(self.manager._settings()["published"]["address"], published)
+            self.manager._apply = apply
+            self.turn_on(headscaleUserId="2")
+        self.assertEqual(self.split(), {"kuma.example.com": moved})
 
     def test_a_node_deleted_in_headscale_is_reported_and_enrolled_again(self):
         self.turn_on()
