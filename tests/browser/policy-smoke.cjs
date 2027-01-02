@@ -124,7 +124,7 @@ async function main() {
     assert(applied.ok(), await applied.text());
     await page.getByRole('dialog').waitFor({state: 'hidden'});
     await page.waitForFunction(() => document.activeElement.id === 'message');
-    assert.equal(await page.locator('#message').innerText(), 'Policy applied. The saved version is shown below.');
+    assert.equal(await page.locator('#message').innerText(), 'Policy applied.');
     assert(await page.locator('#message').evaluate(node => { const box = node.getBoundingClientRect();return box.top >= 0 && box.bottom <= innerHeight; }), 'The result must be in view');
     const current = await (await request.get(api + '/package/policy')).json();
     assert.equal(current.implicitAllowAll, false);
@@ -351,7 +351,7 @@ async function main() {
     await page.locator('#change-summary').getByText(/^Grant “Accès Proxmox” — sources: policy-laptop/).waitFor();
     await page.getByRole('button', {name: 'Confirm and apply', exact: true}).click();
     await page.getByRole('dialog').getByRole('button', {name: 'Apply policy', exact: true}).click();
-    await page.getByText('Policy applied. The saved version is shown below.', {exact: true}).waitFor({timeout: 60000});
+    await page.getByText('Policy applied.', {exact: true}).waitFor({timeout: 60000});
     await page.reload();
     await rules.getByText('Photos (reverse)', {exact: true}).waitFor();
     assert.deepEqual(await titles(), ['Accès Proxmox', 'Retour', 'Photos', 'Photos (reverse)']);
@@ -443,7 +443,7 @@ async function main() {
     await card('Grants 10 and 11').getByText('policy-nas (alias nas-v4, nas-v6)', {exact: false}).waitFor();
     assert.deepEqual(await card('Grant 7').locator('.pkg-policy-partial').allInnerTexts(), ['IPv4 only']);
     assert.deepEqual(await card('Grant 9').locator('.pkg-policy-partial').allInnerTexts(), ['IPv6 only']);
-    await page.getByText('Showing the saved policy. No changes pending.', {exact: true}).waitFor();
+    await page.locator('#policy-state').waitFor({state: 'hidden'});
     assert.equal(readPolicy(), split, 'Showing rules together must not rewrite them');
     assert(await page.getByRole('button', {name: 'Preview changes', exact: true}).isDisabled());
     await capture('policy-one-line', true);

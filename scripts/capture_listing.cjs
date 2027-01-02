@@ -242,7 +242,7 @@ const SHOTS = [
   }},
   {name: 'settings', view: 'settings', async steps(page) {
     await page.getByText('Address and versions').click();
-    await page.getByText('Headscale is responding.').waitFor();
+    await page.getByText('Connected', {exact: true}).waitFor();
   }},
   {name: 'mobile-devices', view: 'devices', viewport: {width: 390, height: 1000}},
   {name: 'mobile-app-access', view: 'apps', viewport: PHONE, fit: true, steps: openAppUsers},

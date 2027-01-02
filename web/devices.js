@@ -481,13 +481,13 @@ window.HeadscalePackage.register("devices", function (ui, page) {
           var label = ui.element("label", "pkg-check"), help = ui.element("p", "pkg-field-help");help.id = "pkg-delete-rules-help";remove.setAttribute("aria-describedby", help.id);
           var explain = function () {
             help.textContent = remove.checked ? t("Only this machine is taken out. Rules that also name other machines stay for them. Headscale restarts briefly.") :
-              t("Remove or update these rules first, or another machine may inherit the access: once an address is freed, Headscale can give it to another machine.");
+              t("Remove or update these rules first, or another machine may inherit the access.");
           };
           remove.addEventListener("change", explain);explain();label.append(remove, document.createTextNode(t("Also remove these access rules")));offer.append(label, itemList(result.removable), help);
           var others = result.rules.filter(function (text) { return !result.removable.includes(text); });
           box = referenceNote({rules: [], services: others.concat(result.services), ranges: result.ranges, unchecked: result.unchecked}, t("These settings also use this machine and are not changed:"));
         } else box = referenceNote(result, t("These settings use this machine or its address. Remove or update them first, or another machine may inherit the access:"));
-        refs.textContent = box.hidden && !offer ? t("No rule or gateway service names this machine’s address.") : "";refs.hidden = Boolean(offer) || !box.hidden;refs.after(box);if (offer) refs.after(offer);
+        refs.textContent = "";refs.hidden = true;refs.after(box);if (offer) refs.after(offer);
       });
     }, true);content.appendChild(actions);
     var routes = Array.from(new Set((node.availableRoutes || []).concat(node.subnetRoutes || [], node.approvedRoutes || [])));
@@ -514,7 +514,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     $("group-users").setAttribute("aria-pressed", String(grouped));var online = filtered.filter(function (node) { return node.online; }).length;
     $("device-count").textContent = filtered.length === nodes.length ? ui.n(nodes.length, "{count} machine · {online} online", "{count} machines · {online} online", {online: online}) :
       ui.n(nodes.length, "{shown} of {count} machine · {online} online", "{shown} of {count} machines · {online} online", {shown: filtered.length, online: online});$("devices").replaceChildren();
-    if (!filtered.length) { $("devices").appendChild(ui.element("p", "pkg-empty", nodes.length ? t("No machines match these filters.") : t("Create an enrollment key to connect your first machine.")));return; }
+    if (!filtered.length) { $("devices").appendChild(ui.element("p", "pkg-empty", nodes.length ? t("No machines match these filters.") : t("No machines yet.")));return; }
     if (!grouped) { var all = ui.element("div", "pkg-rows pkg-rows-users");filtered.forEach(function (node) { all.appendChild(device(node)); });$("devices").appendChild(all);return; }
     var groups = new Map();filtered.forEach(function (node) { var id = userId(node);if (!groups.has(id)) groups.set(id, {name: userName(node), nodes: []});groups.get(id).nodes.push(node); });
     Array.from(groups.entries()).sort(function (a, b) { return a[1].name.localeCompare(b[1].name, undefined, {sensitivity: "base"}); }).forEach(function (entry) {

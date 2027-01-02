@@ -176,7 +176,6 @@
     }).catch(function () {
       if (dialog.isConnected) command.textContent = t("Server address unavailable. Reload before copying a connection command.");
     });
-    dialog.appendChild(element("p", "pkg-note", t("Key expiry does not disconnect registered machines.")));
     var footer = element("div", "pkg-actions pkg-dialog-footer");
     var close = element("button", "pkg-button", t("Close"));
     close.type = "button";

@@ -131,7 +131,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
   }
   function limits(data) {
     var list = [
-      t("The Cloudron VPN keeps working: this is a second way in, for these apps only. Web browsing does not go through it."),
+      t("The Cloudron VPN keeps working: this is a second way in, for these apps only."),
       t("One access for all your “Require VPN” apps: a device with access could, by cheating, reach one that is not listed. The login of each app stays the second lock."),
       t("While this Headscale app is stopped, connected devices cannot find these apps. Disconnecting Headscale on a device brings back its usual path.")
     ];
@@ -151,7 +151,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
     state = data;shown = JSON.stringify(data);
     var status = data.status, count = data.devices.filter(function (item) { return item.access; }).length;
     $("apps-state").textContent = stateNames[status.state] || t("Unknown");$("apps-dot").classList.toggle("pkg-state-dot-online", status.state === "running");
-    $("apps-status").textContent = !data.settings.enabled ? t("Add your apps, then turn it on. The Cloudron VPN keeps working.") : status.state === "running" && !count ? t("Nobody has access yet. Choose users or devices below.") : status.state === "running" ? ui.n(count, "{count} device has access.", "{count} devices have access.") : ui.serverText(status.message);
+    $("apps-status").textContent = !data.settings.enabled ? t("In addition to the Cloudron VPN.") : status.state === "running" && !count ? t("Nobody has access yet.") : status.state === "running" ? ui.n(count, "{count} device has access.", "{count} devices have access.") : ui.serverText(status.message);
     $("apps-problem").textContent = ui.serverText(data.problem);$("apps-problem").hidden = !data.problem;$("apps-who").hidden = !data.settings.enabled;
     people(data);
     $("apps-help").replaceChildren.apply($("apps-help"), items(help(data)));
@@ -176,14 +176,14 @@ window.HeadscalePackage.register("apps", function (ui, page) {
   function confirm(enabled) {
     var saved = null, values = setup(enabled), fresh = enabled && !state.settings.enabled, count = state.devices.filter(function (item) { return item.access; }).length;
     if (!enabled) values.domains = state.settings.domains;
-    var text = !enabled ? t("Every device returns to its usual path. Your choices are kept. Headscale restarts, usually within a few seconds.") :
-      fresh ? (count ? ui.n(count, "{count} device will have access.", "{count} devices will have access.") : t("Nobody has access yet: you choose right after.")) + " " + t("Headscale restarts once or twice, usually within a few seconds each time. If something fails, the previous settings come back.") :
-      t("If the list of apps changed, Headscale restarts once or twice, usually within a few seconds each time. If something fails, the previous settings come back.");
+    var text = !enabled ? t("Your choices are kept. Headscale restarts, usually within a few seconds.") :
+      fresh ? (count ? ui.n(count, "{count} device will have access.", "{count} devices will have access.") : t("Nobody has access yet.")) + " " + t("Headscale restarts once or twice, for a few seconds each time.") :
+      t("If the list of apps changed, Headscale restarts once or twice, for a few seconds each time.");
     ui.message("");pending += 1;
     var dialog = ui.formDialog(!enabled ? t("Turn off app access?") : fresh ? t("Turn on app access?") : t("Save app access?"), text, [], !enabled ? t("Turn off") : fresh ? t("Turn on") : t("Save"), async function () {
       saved = await ui.api("/api/v1/package/apps", {method: "PUT", body: values});
       state = null;show(saved);
-    }, false, t("Connecting the node, then restarting Headscale. This can take a minute; keep this page open."));
+    }, false, t("Restarting Headscale. This can take a minute; keep this page open."));
     if (!dialog) { pending -= 1;return; }
     if (fresh) {
       var texts = ui.element("ul", "pkg-access-effects");texts.append.apply(texts, items(limits(state)));dialog.querySelector("form > p").after(texts);

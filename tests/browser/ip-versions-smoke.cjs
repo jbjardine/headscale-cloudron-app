@@ -100,7 +100,7 @@ const failures = [];
       const confirm = page.getByRole('dialog', {name: 'Restart Headscale?'});
       await confirm.getByRole('button', {name: 'Save and restart', exact: true}).click();
       await confirm.waitFor({state: 'detached', timeout: 90000});
-      await page.getByText('Relay settings saved. Headscale restarted.').waitFor();
+      await page.getByText('Relay settings saved.').waitFor();
     };
     await page.locator('#relay-more > summary').click();
     await page.getByLabel('Run a relay on this server').check();await saveRelay();

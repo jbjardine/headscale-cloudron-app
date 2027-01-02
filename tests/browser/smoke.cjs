@@ -72,7 +72,7 @@ const {chromium} = require('playwright');
     const guideMessage = page.locator('#connect-register-message'), guideUser = page.getByLabel('Headscale user for this device', {exact: true});
     const guideCode = page.getByLabel('Command from the Headscale page', {exact: true}), guideAdd = page.getByRole('button', {name: 'Add this device', exact: true});
     await context.route('**/web/api/v1/user', route => route.fulfill({status: 503, json: {message: 'synthetic failure'}}));
-    await page.getByText('Headscale shows a command instead of a sign-in page? Paste it here', {exact: true}).click();
+    await page.getByText('Paste the command', {exact: true}).click();
     await page.getByRole('button', {name: 'Load users again', exact: true}).waitFor();
     assert.equal(await guideAdd.isEnabled(), false);
     assert.equal(await page.locator('#connect-address').textContent(), base, 'A failed user list broke the guide');

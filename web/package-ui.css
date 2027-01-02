@@ -426,6 +426,7 @@
 .pkg-help ul { margin: 8px 0 0; padding-left: 20px; }
 .pkg-help li { margin: 7px 0; }
 .pkg-policy-summary .pkg-help { margin-top: 18px; }
+#policy-state[hidden] ~ .pkg-actions { margin-top: 0; }
 .pkg-help > summary { width: fit-content; color: var(--pkg-muted); font-size: 14px; }
 #key-form, #register-device { max-width: 560px; }
 .pkg-setting > details > input { max-width: 560px; }

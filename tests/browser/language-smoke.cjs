@@ -196,7 +196,7 @@ function layoutProblems() {
         });
         await page.route('**/api/v1/package/apps**', turnedOn);
         await page.getByRole('switch', {name: user.name, exact: true}).waitFor();
-        await page.getByText(tr('Nobody has access yet. Choose users or devices below.'), {exact: true}).waitFor();
+        await page.getByText(tr('Nobody has access yet.'), {exact: true}).waitFor();
         assert.equal(await page.locator('#apps-who .pkg-switch:checked').count(), 0);
         // Devices are under their user, closed at first; a choice keeps the list open and the focus in place.
         const owner = page.locator(`#apps-users [data-user-id="${user.id}"]`), nas = owner.locator(`[data-node-id="${nodes[1].id}"]`), counted = count => tr('{count} of {total} with access').replace('{count}', count).replace('{total}', nodes.length);

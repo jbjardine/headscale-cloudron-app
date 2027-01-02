@@ -10,9 +10,9 @@ window.HeadscalePackage.register("keys", function (ui, page) {
   var devices = {
     ios: {instructions: t("Tap your profile icon in Tailscale, then Log in or your current account. Tap ⋯ and choose Use a custom coordination server. Paste the address below and tap Log in.")},
     android: {instructions: t("Tap your profile icon in Tailscale, then Log in or your current account. Tap ⋮ and choose Use an alternate server. Paste the address below and tap Log in.")},
-    macos: {instructions: t("Open the Terminal app on this Mac, paste the command below, then press Return."), command: "/Applications/Tailscale.app/Contents/MacOS/Tailscale"},
-    windows: {instructions: t("Open PowerShell on this PC, paste the command below, then press Enter."), command: "tailscale"},
-    linux: {instructions: t("Open a terminal on this computer, paste the command below, then press Enter."), command: "sudo tailscale"}
+    macos: {instructions: t("In the Terminal app, run:"), command: "/Applications/Tailscale.app/Contents/MacOS/Tailscale"},
+    windows: {instructions: t("In PowerShell, run:"), command: "tailscale"},
+    linux: {instructions: t("In a terminal, run:"), command: "sudo tailscale"}
   };
 
   function showInstructions() {
@@ -58,7 +58,7 @@ window.HeadscalePackage.register("keys", function (ui, page) {
       var data = await ui.api("/api/v1/preauthkey?user=" + encodeURIComponent(user));
       if (version !== loadingVersion) return;
       var keys = data.preAuthKeys || [];
-      if (!keys.length) { $("key-list").textContent = t("No keys yet. Create one above to connect your first machine."); return; }
+      if (!keys.length) { $("key-list").textContent = t("No keys yet."); return; }
       $("key-list").replaceChildren(ui.keyTable(keys, async function (key) {
         try { await ui.api("/api/v1/preauthkey/expire", { method: "POST", body: { id: String(key.id) } });await loadKeys();message(t("Key expired. Existing machines remain registered.")); }
         catch (error) { message(error.message, true); }

@@ -20,7 +20,7 @@ window.HeadscalePackage.register("users", function (ui, page) {
       return ui.userName(a).localeCompare(ui.userName(b), undefined, {sensitivity: "base"});
     });
     $("user-count").textContent = filtered.length === users.length ? ui.n(users.length, "{count} user", "{count} users") : ui.n(users.length, "{shown} of {count} user", "{shown} of {count} users", {shown: filtered.length});$("users").replaceChildren();
-    if (!filtered.length) { $("users").appendChild(ui.element("p", "pkg-empty", users.length ? t("No users match your search.") : t("Create a user to register your first machine.")));return; }
+    if (!filtered.length) { $("users").appendChild(ui.element("p", "pkg-empty", users.length ? t("No users match your search.") : t("No users yet.")));return; }
     var rows = ui.element("div", "pkg-rows pkg-rows-plain");
     filtered.forEach(function (user) {
       var id = String(user.id), name = ui.userName(user), devices = nodes.filter(function (node) { return userId(node) === id; });
@@ -44,11 +44,11 @@ window.HeadscalePackage.register("users", function (ui, page) {
       var remove = ui.element("button", "pkg-button pkg-danger", t("Delete user"));remove.type = "button";remove.disabled = devices.length > 0;
       if (devices.length) remove.title = t("Remove this user's machines before deleting the user.");
       remove.addEventListener("click", function () {
-        ui.formDialog(t("Delete {name}?", {name: name}), t("The user and their keys will be removed."), [], t("Delete user"), async function () {
+        ui.formDialog(t("Delete {name}?", {name: name}), t("Their keys are deleted too."), [], t("Delete user"), async function () {
           await ui.api("/api/v1/user/" + encodeURIComponent(id), {method: "DELETE"});await reload(t("User deleted."));
         }, true);
       });actions.appendChild(remove);content.appendChild(actions);content.appendChild(ui.element("h3", "", t("Active enrollment keys")));
-      if (active.length) content.appendChild(ui.keyTable(active.slice(-5), expire));else content.appendChild(ui.element("p", "pkg-muted", t("No active enrollment keys for this user.")));
+      if (active.length) content.appendChild(ui.keyTable(active.slice(-5), expire));else content.appendChild(ui.element("p", "pkg-muted", t("No active keys.")));
       if (allKeys.length) { var history = ui.element("a", "pkg-inline-link", ui.n(allKeys.length, "View the enrollment key", "View all {count} enrollment keys"));history.href = "/web/keys.html?user=" + encodeURIComponent(id);content.appendChild(history); }
       card.appendChild(content);rows.appendChild(card);
     });

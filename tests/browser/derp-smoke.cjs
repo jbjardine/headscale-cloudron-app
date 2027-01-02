@@ -96,7 +96,7 @@ const failures = [];
     await capture('derp-pending');
     await dialog.waitFor({state: 'detached', timeout: 60000});
     await badge('On');
-    await page.getByText('Relay settings saved. Headscale restarted.').waitFor();
+    await page.getByText('Relay settings saved.').waitFor();
     await page.unroute('**/api/v1/package/relay');
     const result = page.locator('#relay-result');
     const announced = async () => assert(await result.evaluate(node => { const box = node.getBoundingClientRect();return node === document.activeElement && box.top >= 0 && box.bottom <= innerHeight; }), 'The result is out of view');
