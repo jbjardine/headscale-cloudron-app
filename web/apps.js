@@ -1,6 +1,8 @@
 window.HeadscalePackage.register("apps", function (ui, page) {
   "use strict";
   var $ = page.id, t = ui.t, state = null, shown = "", pending = 0;
+  var opened;
+  try { opened = new Set(JSON.parse(ui.stored("headscale-package-opened-app-users", "[]"))); } catch (_) { opened = new Set(); }
   // The state itself stays in English: the page compares it.
   var stateNames = {disabled: t("Off"), connecting: t("Connecting"), running: t("On"), error: t("Error")};
   function domains() { return $("apps-domains").value.split(/[\s,;]+/).filter(Boolean); }
@@ -14,34 +16,88 @@ window.HeadscalePackage.register("apps", function (ui, page) {
     $("apps-save").disabled = !state || !state.available || (state.settings.enabled && !state.problem && !dirty());
     $("apps-save").textContent = state && state.settings.enabled ? t("Save") : t("Turn on");$("apps-off").hidden = !state || !state.settings.enabled;
   }
-  async function choose(kind, id, access, control) {
-    control.disabled = true;pending += 1;ui.message("");
+  async function choose(kind, id, access, controls) {
+    controls.forEach(function (control) { control.disabled = true; });pending += 1;ui.message("");
     try { show(await ui.api("/api/v1/package/apps/access", {method: "PUT", body: {kind: kind, id: id, access: access}})); }
-    catch (error) { ui.message(error.message, true);await load(true); }
+    catch (error) { ui.message(error.message, true);people(state);await load(true); }
     finally { pending -= 1; }
   }
-  function row(name, detail, kind, id) {
-    var node = ui.element("div", "pkg-access-row"), text = ui.element("div", "pkg-access-name"), title = ui.element("span", "pkg-entry-name", name);
-    node.setAttribute("data-" + (kind === "device" ? "node" : kind) + "-id", id);title.id = "access-" + kind + "-" + id.replace(/[^\w-]/g, "_");text.append(title, ui.element("span", "pkg-access-detail", detail));node.appendChild(text);
-    return {node: node, title: title};
+  function label(item, detail) {
+    var node = ui.element("span", "pkg-access-name");
+    node.append(ui.element("span", "pkg-entry-name", item.name), typeof detail === "string" ? ui.element("span", "pkg-access-detail", detail) : detail);return node;
   }
-  function toggle(kind, item, detail) {
-    var line = row(item.name, detail, kind, item.id), input = ui.element("input", "pkg-switch");
-    input.type = "checkbox";input.setAttribute("role", "switch");input.checked = item.on;input.value = kind + ":" + item.id;input.setAttribute("aria-labelledby", line.title.id);
-    input.disabled = item.exists === false && !item.on;
-    input.addEventListener("change", function () { choose(kind, item.id, input.checked ? "allow" : "auto", input); });
-    line.node.appendChild(input);return line.node;
+  function toggle(kind, item, on, name) {
+    var input = ui.element("input", "pkg-switch");
+    input.type = "checkbox";input.setAttribute("role", "switch");input.checked = on;input.value = kind + ":" + item.id;input.setAttribute("aria-label", name || item.name);
+    input.disabled = item.exists === false && !on;
+    input.addEventListener("change", function () { choose(kind, item.id, input.checked ? "allow" : "auto", [input]); });
+    return input;
+  }
+  function row(kind, item, on, detail) {
+    var node = ui.element("div", "pkg-access-row");node.setAttribute("data-" + (kind === "device" ? "node" : kind) + "-id", item.id);
+    node.append(label(item, detail), toggle(kind, item, on));return node;
   }
   function device(item) {
-    var line = row(item.name, item.tagged ? t("Tagged device, without a user") : item.user || t("No user"), "device", item.id);
-    var badge = ui.element("span", "pkg-badge" + (item.access ? " pkg-badge-active" : ""), item.access ? t("Access") : item.waiting ? t("Waiting for your choice") : t("No access"));
-    var select = ui.element("select");select.setAttribute("aria-labelledby", line.title.id);
-    [[item.tagged ? t("No access (default)") : t("Same as its user or group"), "auto"], [t("Always allow"), "allow"], [t("Always block"), "deny"]].forEach(function (entry) { select.append(new Option(entry[0], entry[1])); });
-    select.value = item.choice;
-    select.addEventListener("change", function () { choose("device", item.id, select.value, select); });
-    line.node.append(badge, select);return line.node;
+    var node = ui.element("div", "pkg-access-device"), choices = ui.element("div", "pkg-access-choice");node.setAttribute("data-node-id", item.id);
+    var access = ui.element("span", "pkg-access-detail pkg-access-state" + (item.access ? " pkg-access-on" : item.waiting ? " pkg-access-waiting" : ""), item.access ? t("Access") : item.waiting ? t("Waiting for your choice") : t("No access"));
+    choices.setAttribute("role", "group");choices.setAttribute("aria-label", item.name);
+    // Buttons, not radios: with the arrow keys, going from Auto to Block would give access on the way.
+    [["auto", t("Auto")], ["allow", t("Allow")], ["deny", t("Block")]].forEach(function (entry) {
+      var button = ui.element("button", "pkg-access-" + entry[0], entry[1]);button.type = "button";button.setAttribute("aria-pressed", String(item.choice === entry[0]));
+      button.addEventListener("click", function () { if (item.choice !== entry[0]) choose("device", item.id, entry[0], Array.from(choices.children)); });choices.appendChild(button);
+    });
+    node.append(label(item, access), choices);return node;
   }
-  function fill(root, items, empty) { root.replaceChildren.apply(root, items.length ? items : [ui.element("p", "pkg-empty", empty)]); }
+  // The switch stays beside the button that opens the devices: one control cannot hold another.
+  function user(item, devices, listed, found) {
+    var node = ui.element("div", "pkg-access-user"), head = ui.element("div", "pkg-access-row"), count = devices.filter(function (entry) { return entry.access; }).length;
+    var waiting = devices.filter(function (entry) { return entry.waiting; }).length, detail = ui.element("span", "pkg-access-detail", devices.length ? t("{count} of {total} with access", {count: count, total: devices.length}) : t("No devices"));
+    if (!item.on && devices.some(function (entry) { return entry.inherited; })) detail.append(" · " + t("through a group"));
+    node.setAttribute("data-user-id", item.id);node.appendChild(head);
+    var name = label(item, detail);
+    if (waiting) name.firstChild.append(ui.element("span", "pkg-badge pkg-access-badge", t("{count} waiting", {count: waiting})));
+    if (devices.length) {
+      var button = ui.element("button", "pkg-access-open"), list = ui.element("div", "pkg-access-devices"), open = found || opened.has(item.id);
+      detail.id = "access-of-user-" + item.id;button.type = "button";button.setAttribute("aria-label", t("Devices of {name}", {name: item.name}));button.setAttribute("aria-describedby", detail.id);
+      var set = function (value) { button.setAttribute("aria-expanded", String(value));list.hidden = !value; };
+      button.addEventListener("click", function () {
+        var value = list.hidden;set(value);
+        if (!found) { if (value) opened.add(item.id);else opened.delete(item.id);remember(); }
+      });
+      list.append.apply(list, listed.map(device));button.appendChild(name);head.appendChild(button);node.appendChild(list);set(open);
+    } else { name.classList.add("pkg-access-alone");head.appendChild(name); }
+    head.appendChild(toggle("user", item, item.on));return node;
+  }
+  function plain(text) { return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  function remember() {
+    ui.remember("headscale-package-opened-app-users", JSON.stringify(Array.from(opened)));
+    $("apps-expand").textContent = opened.size ? t("Collapse all") : t("Expand all");
+  }
+  function fill(name, items, empty) {
+    $("apps-" + name + "-part").hidden = !items.length && !empty;
+    $("apps-" + name).replaceChildren.apply($("apps-" + name), items.length || !empty ? items : [ui.element("p", "pkg-empty", empty)]);
+  }
+  function people(data) {
+    var query = plain($("apps-search").value.trim()), owned = new Map(data.users.map(function (item) { return [item.id, []]; })), others = [];
+    function match(text) { return plain(text).includes(query); }
+    data.devices.forEach(function (item) { (owned.get(item.userId) || others).push(item); });
+    opened.forEach(function (id) { if (!(owned.get(id) || []).length) opened.delete(id); });
+    var users = data.users.map(function (item) {
+      var devices = owned.get(item.id), whole = match(item.name), listed = whole ? devices : devices.filter(function (entry) { return match(entry.name); });
+      return whole || listed.length ? user(item, devices, listed, !whole) : null;
+    }).filter(Boolean);
+    var groups = data.groups.filter(function (item) { return match(item.name); }).map(function (item) {
+      return row("group", item, item.on, !item.exists ? t("This group is no longer in the access policy") : item.members.length ? item.members.join(", ") : t("No members"));
+    });
+    var rest = others.filter(function (item) { return match(item.name); }).map(function (item) {
+      return row("device", item, item.access, item.tagged ? t("Tagged device") : t("No user"));
+    });
+    fill("users", users, query ? "" : t("No users yet."));
+    fill("groups", groups, query ? "" : data.groupsReadable ? t("No groups in the access policy.") : t("The groups of the access policy cannot be read here."));
+    fill("others", rest, "");
+    $("apps-none").hidden = !query || users.length + groups.length + rest.length > 0;
+    $("apps-expand").hidden = Boolean(query) || data.devices.length === others.length;remember();
+  }
   function effects(data) {
     var list = [
       t("This does not replace the Cloudron VPN: it adds a second way in. Keep the VPN chosen in Cloudron and the devices that use it as they are. It only opens the apps: web browsing does not go through it."),
@@ -62,11 +118,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
     var text = !data.settings.enabled ? t("Your apps stay as Cloudron protects them.") : status.state === "running" ? ui.n(count, "{count} device has access.", "{count} devices have access.") : ui.serverText(status.message);
     $("apps-status").replaceChildren(ui.element("span", "pkg-badge" + (status.state === "running" ? " pkg-badge-active" : ""), stateNames[status.state] || t("Unknown")), document.createTextNode(text));
     $("apps-problem").textContent = ui.serverText(data.problem);$("apps-problem").hidden = !data.problem;
-    fill($("apps-users"), data.users.map(function (item) { return toggle("user", item, ui.n(item.devices, "{count} device", "{count} devices")); }), t("No users yet."));
-    fill($("apps-groups"), data.groups.map(function (item) {
-      return toggle("group", item, !item.exists ? t("This group is no longer in the access policy") : item.members.length ? item.members.join(", ") : t("No members"));
-    }), data.groupsReadable ? t("No groups in the access policy.") : t("The groups of the access policy cannot be read here."));
-    fill($("apps-devices"), data.devices.map(device), t("No devices yet."));
+    people(data);
     $("apps-effects").replaceChildren.apply($("apps-effects"), items(effects(data)));
     if (!edited) {
       $("apps-user").replaceChildren.apply($("apps-user"), data.users.map(function (item) { return new Option(item.name, item.id); }));
@@ -78,9 +130,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
   async function load(force) {
     try {
       var data = await ui.api("/api/v1/package/apps");
-      // Rebuilding a list would close the menu someone is using.
-      var active = document.activeElement;
-      if (force || JSON.stringify(data) !== shown && !pending && !(active && active.matches(".pkg-access-row select"))) show(data);
+      if (force || JSON.stringify(data) !== shown && !pending) show(data);
     } catch (error) {
       if (error.name === "AbortError") return;
       if (!state || force) $("apps-status").textContent = t("App access unavailable: {reason}", {reason: error.message});
@@ -107,6 +157,12 @@ window.HeadscalePackage.register("apps", function (ui, page) {
       ui.message((!enabled ? t("App access is off.") : t("App access is on.")) + (saved.layoutKept === false ? " " + t("config.yaml was rewritten without its comments; the previous file still has them.") : ""));
     });
   }
+  $("apps-search").addEventListener("input", function () { if (state) people(state); });
+  $("apps-expand").addEventListener("click", function () {
+    var open = !opened.size;opened.clear();
+    if (open) state.devices.forEach(function (item) { if (item.userId) opened.add(item.userId); });
+    people(state);
+  });
   $("apps-form").addEventListener("submit", function (event) { event.preventDefault();if (state) confirm(true); });
   $("apps-off").addEventListener("click", function () { confirm(false); });
   ["apps-domains", "apps-resolver", "apps-user"].forEach(function (id) { $(id).addEventListener("input", changed); });

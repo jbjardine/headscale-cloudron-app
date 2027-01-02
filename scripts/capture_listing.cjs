@@ -197,6 +197,10 @@ const connect = platform => async page => {
   await page.locator('#connect-steps').waitFor();
 };
 
+const openAppUsers = async page => {
+  for (const name of appUsers) await page.getByRole('button', {name: 'Devices of ' + name, exact: true}).click();
+};
+
 // fit: enlarge the viewport to the document, so that the sidebar reaches the bottom.
 const SHOTS = [
   {name: 'devices', view: 'devices', docs: 'devices.png'},
@@ -230,6 +234,7 @@ const SHOTS = [
   }},
   {name: 'app-access', view: 'apps', viewport: {width: 1366, height: 1200}, docs: 'app-access.png', async steps(page) {
     await page.locator('#apps-status').getByText('On', {exact: true}).waitFor();
+    await openAppUsers(page);
   }},
   {name: 'gateway', view: 'gateway', fit: true, async steps(page) {
     await page.locator('#connection-status').getByText('running', {exact: true}).waitFor();
@@ -239,7 +244,7 @@ const SHOTS = [
     await page.getByText('Headscale is responding.').waitFor();
   }},
   {name: 'mobile-devices', view: 'devices', viewport: {width: 390, height: 1000}},
-  {name: 'mobile-app-access', view: 'apps', viewport: PHONE, fit: true},
+  {name: 'mobile-app-access', view: 'apps', viewport: PHONE, fit: true, steps: openAppUsers},
   {name: 'mobile-connect-device', view: 'keys', viewport: PHONE, steps: connect('ios')},
   {name: 'mobile-connect-device-full', view: 'keys', viewport: PHONE, fit: true, steps: connect('ios')}
 ];

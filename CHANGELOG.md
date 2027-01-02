@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 - 2027-01-02
+
+- Find each device under its user in **App access**. A user shows how many of its devices have access and how many wait for your choice; open it to set each device to Auto, Allow or Block. A search finds a user, a group or a device. Access does not change with this update.
+
 ## 1.3.0 - 2027-01-01
 
 - Let chosen Headscale devices open your Cloudron apps set to **Require VPN**, from the new **App access** page. It is optional and off by default. It does not replace the Cloudron VPN, which keeps working beside it, and it is not an exit node.

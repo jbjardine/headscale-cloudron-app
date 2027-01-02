@@ -14,9 +14,16 @@
     </section>
     <section class="pkg-card" aria-labelledby="apps-who-title"><h2 id="apps-who-title">Who has access</h2>
       <p class="pkg-muted">A user or group gives access to the devices it has at that moment. A device added later waits for your choice. Changes apply within a few seconds.</p>
-      <h3 id="apps-users-title">Users</h3><div id="apps-users" class="pkg-access-list" role="group" aria-labelledby="apps-users-title"></div>
-      <h3 id="apps-groups-title">Groups</h3><div id="apps-groups" class="pkg-access-list" role="group" aria-labelledby="apps-groups-title"></div>
-      <h3 id="apps-devices-title">Devices</h3><div id="apps-devices" class="pkg-access-list" role="group" aria-labelledby="apps-devices-title"></div>
+      <div class="pkg-toolbar">
+        <div class="pkg-search"><label for="apps-search">Find a user, group or device</label><input id="apps-search" type="search" autocomplete="off"></div>
+        <button id="apps-expand" class="pkg-button" type="button" hidden>Expand all</button>
+      </div>
+      <p id="apps-none" class="pkg-empty" role="status" hidden>No user, group or device matches.</p>
+      <div id="apps-users-part"><h3 id="apps-users-title">Users and their devices</h3>
+        <p class="pkg-field-help">Open a user to choose device by device. Auto follows the user and its groups. Allow and Block apply to that device whatever they say.</p>
+        <div id="apps-users" class="pkg-access-list" role="group" aria-labelledby="apps-users-title"></div></div>
+      <div id="apps-groups-part"><h3 id="apps-groups-title">Groups</h3><div id="apps-groups" class="pkg-access-list" role="group" aria-labelledby="apps-groups-title"></div></div>
+      <div id="apps-others-part" hidden><h3 id="apps-others-title">Devices without a user</h3><div id="apps-others" class="pkg-access-list" role="group" aria-labelledby="apps-others-title"></div></div>
     </section>
     <form id="apps-form">
       <section class="pkg-card" aria-labelledby="apps-list-title"><h2 id="apps-list-title">Apps</h2>

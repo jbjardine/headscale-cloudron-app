@@ -181,8 +181,16 @@ function layoutProblems() {
         await page.locator('#apps-domains').fill('cloud.example.com');
         await inspectDialog('apps-turn-on', page.locator('#apps-save'));
         assert.equal(await dialog.locator('li').count(), await page.locator('main .pkg-access-effects li').count());await cancel();
-        await page.getByRole('switch', {name: user.name, exact: true}).check();await page.locator('.pkg-access-row .pkg-badge-active').first().waitFor();
-        await page.getByRole('combobox', {name: 'nas', exact: true}).selectOption('deny');await inspect('apps-access', [1366, 320]);
+        // Devices are under their user, closed at first; a choice keeps the list open and the focus in place.
+        const owner = page.locator(`#apps-users [data-user-id="${user.id}"]`), nas = owner.locator(`[data-node-id="${nodes[1].id}"]`), counted = count => tr('{count} of {total} with access').replace('{count}', count).replace('{total}', nodes.length);
+        assert.equal(await nas.isVisible(), false);
+        await page.getByRole('switch', {name: user.name, exact: true}).check();await owner.getByText(counted(3), {exact: true}).waitFor();
+        await owner.getByRole('button', {name: tr('Devices of {name}').replace('{name}', user.name), exact: true}).click();
+        await button('Block', nas).focus();await page.keyboard.press('Enter');await owner.getByText(counted(2), {exact: true}).waitFor();
+        assert.equal(await nas.locator('[aria-pressed=true]').textContent(), tr('Block'));
+        await page.waitForFunction(id => document.activeElement.closest('[data-node-id]')?.dataset.nodeId === id && document.activeElement.matches('.pkg-access-deny'), String(nodes[1].id));
+        await inspect('apps-access', [1366, 320]);
+        await page.locator('#apps-search').fill('atelier');assert.equal(await owner.locator('[data-node-id]:visible').count(), 1);await page.locator('#apps-search').fill('');
       } else if (name === 'gateway') {
         // A refusal of the server is shown in French.
         await page.locator('#allowed-sources').fill('not-an-address');
