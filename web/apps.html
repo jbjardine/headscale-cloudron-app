@@ -6,31 +6,38 @@
 </head><body class="pkg-shell">
   <aside class="pkg-sidebar"></aside><main class="pkg-main">
     <h1>App access</h1>
-    <p class="pkg-muted">Let chosen Headscale devices open your Cloudron apps that require a VPN. This is optional and does not replace the Cloudron VPN, which keeps working alongside. Nobody has access until you turn it on here.</p>
     <div id="message" role="status" aria-live="polite" hidden></div>
-    <section class="pkg-card" aria-labelledby="apps-status-title"><h2 id="apps-status-title">Status</h2>
-      <div id="apps-status" class="pkg-status" role="status">Loading…</div>
-      <p id="apps-problem" class="pkg-notice pkg-error" hidden></p>
-    </section>
-    <section class="pkg-card" aria-labelledby="apps-who-title"><h2 id="apps-who-title">Who has access</h2>
-      <p class="pkg-muted">A user or group gives access to the devices it has at that moment. A device added later waits for your choice. Changes apply within a few seconds.</p>
-      <h3 id="apps-users-title">Users</h3><div id="apps-users" class="pkg-access-list" role="group" aria-labelledby="apps-users-title"></div>
-      <h3 id="apps-groups-title">Groups</h3><div id="apps-groups" class="pkg-access-list" role="group" aria-labelledby="apps-groups-title"></div>
-      <h3 id="apps-devices-title">Devices</h3><div id="apps-devices" class="pkg-access-list" role="group" aria-labelledby="apps-devices-title"></div>
-    </section>
-    <form id="apps-form">
-      <section class="pkg-card" aria-labelledby="apps-list-title"><h2 id="apps-list-title">Apps</h2>
-        <label for="apps-domains">App addresses</label><textarea id="apps-domains" rows="5" spellcheck="false" autocapitalize="off" placeholder="cloud.example.com" aria-describedby="apps-domains-help"></textarea>
-        <p id="apps-domains-help" class="pkg-field-help">One per line. In Cloudron, turn on “Require VPN” for each of these apps.</p>
-        <details class="pkg-advanced"><summary>Advanced options <span class="pkg-muted">Node and DNS</span></summary>
-          <label for="apps-user">User of the access node</label><select id="apps-user" aria-describedby="apps-user-help"></select>
-          <p id="apps-user-help" class="pkg-field-help">The node appears in Headscale as a device named cloudron-apps. This choice gives no access to anyone.</p>
-          <label for="apps-resolver">DNS server for devices without access</label><input id="apps-resolver" autocomplete="off" spellcheck="false" placeholder="DNS server of Cloudron" aria-describedby="apps-resolver-help">
-          <p id="apps-resolver-help" class="pkg-field-help">Devices without access keep the usual address of the apps. If your home router gives a local address for them, enter the router’s IP address here.</p>
-        </details>
-        <h3>Good to know</h3><ul id="apps-effects" class="pkg-access-effects"></ul>
-        <div class="pkg-actions"><button id="apps-save" class="pkg-button pkg-primary" type="submit" disabled>Turn on</button><button id="apps-off" class="pkg-button" type="button" hidden>Turn off</button></div>
-      </section>
+    <div class="pkg-entry pkg-access-row pkg-access-main">
+      <span id="apps-dot" class="pkg-state-dot" aria-hidden="true"></span>
+      <div class="pkg-access-name"><b id="apps-state" class="pkg-entry-name">Loading…</b><span id="apps-status" class="pkg-access-detail" role="status"></span></div>
+      <input id="apps-switch" class="pkg-switch" type="checkbox" role="switch" aria-label="App access" aria-describedby="apps-status" disabled>
+    </div>
+    <p id="apps-problem" class="pkg-notice pkg-error" hidden></p>
+    <form id="apps-form" class="pkg-toolbar" novalidate>
+      <div class="pkg-search"><label for="apps-domain">Add a “Require VPN” app</label><input id="apps-domain" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="cloud.example.com" aria-describedby="apps-domain-error"></div>
+      <button id="apps-add" class="pkg-button" type="submit">Add</button>
     </form>
+    <p id="apps-domain-error" class="pkg-notice pkg-error" role="alert" hidden></p>
+    <div id="apps-domains" class="pkg-access-apps" role="group" aria-label="Apps"></div>
+    <div id="apps-unsaved" class="pkg-actions" hidden><button id="apps-save" class="pkg-button pkg-primary" type="button">Save</button><button id="apps-cancel" class="pkg-button" type="button">Cancel</button></div>
+    <div class="pkg-access-more">
+      <details class="pkg-advanced"><summary>Help</summary><ul id="apps-help" class="pkg-access-effects"></ul></details>
+      <details class="pkg-advanced"><summary>Advanced options</summary>
+        <label for="apps-user">User of the access node</label><select id="apps-user" aria-describedby="apps-user-help"></select>
+        <p id="apps-user-help" class="pkg-field-help">The node appears in Headscale as a device named cloudron-apps. This choice gives no access to anyone.</p>
+        <label for="apps-resolver">DNS server for devices without access</label><input id="apps-resolver" autocomplete="off" spellcheck="false" placeholder="DNS server of Cloudron" aria-describedby="apps-resolver-help">
+        <p id="apps-resolver-help" class="pkg-field-help">Devices without access keep the usual address of the apps. If your home router gives a local address for them, enter the router’s IP address here.</p>
+      </details>
+    </div>
+    <section id="apps-who" aria-labelledby="apps-who-title" hidden><h2 id="apps-who-title">Who has access</h2>
+      <div class="pkg-toolbar">
+        <div class="pkg-search"><label for="apps-search">Search</label><input id="apps-search" type="search" placeholder="User, group or device" autocomplete="off"></div>
+        <button id="apps-expand" class="pkg-button" type="button" hidden>Expand all</button>
+      </div>
+      <p id="apps-none" class="pkg-empty" role="status" hidden>No user, group or device matches.</p>
+      <div id="apps-users-part"><div id="apps-users" role="group" aria-label="Users"></div></div>
+      <div id="apps-groups-part"><h3 id="apps-groups-title">Groups</h3><div id="apps-groups" role="group" aria-labelledby="apps-groups-title"></div></div>
+      <div id="apps-others-part" hidden><h3 id="apps-others-title">Devices without a user</h3><div id="apps-others" role="group" aria-labelledby="apps-others-title"></div></div>
+    </section>
   </main>
 </body></html>

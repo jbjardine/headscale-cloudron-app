@@ -128,10 +128,42 @@
 .pkg-key-id { white-space: nowrap; font-family: ui-monospace, monospace; }
 .pkg-empty { padding: 18px; border: 1px dashed var(--pkg-border); border-radius: 7px; color: var(--pkg-muted); }
 .pkg-inline-link { font-weight: 600; }
-.pkg-access-row { display: flex; align-items: center; gap: 8px 14px; min-height: 58px; padding: 8px 0; border-top: 1px solid var(--pkg-border); }
-.pkg-access-name { flex: 1 1 180px; min-width: 0; }
+.pkg-access-row { display: flex; align-items: center; gap: 8px 14px; min-height: 58px; padding: 9px 18px; }
+.pkg-access-main { margin-top: 24px; }
+.pkg-main .pkg-toolbar + .pkg-error { margin: -8px 0 14px; }
+.pkg-access-name { flex: 1 1 130px; min-width: 0; }
 .pkg-access-detail { display: block; color: var(--pkg-muted); font-size: 13px; overflow-wrap: anywhere; }
-.pkg-shell .pkg-access-row select { flex: 0 0 290px; width: 290px; margin: 0; }
+.pkg-access-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 9px; }
+.pkg-access-app { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; margin: 0; padding: 4px 4px 4px 18px; }
+.pkg-access-app .pkg-entry-name { min-width: 0; font-size: 15px; }
+.pkg-access-remove { flex: none; width: 44px; height: 44px; border: 0; border-radius: 6px; background: none; color: var(--pkg-muted); font: 22px/1 var(--pkg-font); cursor: pointer; }
+.pkg-access-remove:hover { background: var(--pkg-soft); color: var(--pkg-ink); }
+#apps-who > .pkg-toolbar { margin-top: 0; }
+.pkg-access-more { display: flex; flex-wrap: wrap; gap: 0 26px; margin: 16px 0 34px; }
+.pkg-access-more > details[open] { flex: 1 1 100%; }
+.pkg-access-more summary { width: fit-content; padding: 8px 0; color: var(--pkg-muted); font-size: 14px; }
+.pkg-device-group.pkg-access-user { padding: 0 14px; }
+.pkg-access-user > .pkg-access-row { padding: 0 4px; }
+.pkg-access-open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 58px; padding: 8px 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pkg-access-open::after { content: "›"; flex: none; width: 14px; font-size: 24px; line-height: 1; text-align: center; }
+.pkg-access-open[aria-expanded=true]::after { transform: rotate(90deg); }
+.pkg-access-open:focus-visible, .pkg-access-choice button:focus-visible, .pkg-access-remove:focus-visible { outline: 3px solid var(--pkg-focus); outline-offset: 2px; }
+.pkg-access-alone { cursor: default; }
+.pkg-access-alone::after { visibility: hidden; }
+.pkg-access-devices { padding-bottom: 12px; }
+.pkg-device-group .pkg-access-device { margin: 0 0 6px; min-height: 50px; padding: 6px 10px 6px 16px; }
+.pkg-access-device .pkg-entry-name { flex: 1; min-width: 0; font-size: 15px; }
+.pkg-access-state { color: var(--pkg-muted); font-size: 13px; }
+.pkg-access-dot-waiting { background: #c98a1b; }
+.pkg-access-waiting { color: #7a5206; font-weight: 700; }
+.pkg-access-badge { margin: 0 0 0 8px; background: #fdf0d5; color: #5f3f05; vertical-align: 1px; }
+.pkg-access-choice { display: flex; flex: none; gap: 2px; padding: 2px; border: 1px solid var(--pkg-border); border-radius: 8px; background: var(--pkg-soft); }
+.pkg-access-choice button { min-height: 34px; padding: 4px 11px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--pkg-muted); font: inherit; font-size: 13px; cursor: pointer; }
+.pkg-access-choice button:hover { color: var(--pkg-ink); }
+.pkg-access-choice button[aria-pressed=true] { border-color: var(--pkg-control-border); background: var(--pkg-card); color: var(--pkg-ink); font-weight: 700; }
+.pkg-access-choice .pkg-access-allow[aria-pressed=true] { border-color: #08674f; background: #08674f; color: #fff; }
+.pkg-access-choice .pkg-access-deny[aria-pressed=true] { border-color: #a33120; background: #a33120; color: #fff; }
+.pkg-access-choice button:disabled { cursor: wait; opacity: .6; }
 .pkg-shell input.pkg-switch { appearance: none; position: relative; flex: none; width: 46px; height: 26px; margin: 0; border: 1px solid var(--pkg-control-border); border-radius: 13px; background: var(--pkg-soft); cursor: pointer; transition: background-color .15s; }
 .pkg-switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--pkg-control-border); transition: transform .15s; }
 .pkg-shell input.pkg-switch:checked { border-color: var(--pkg-accent); background: var(--pkg-accent); }
@@ -139,12 +171,19 @@
 .pkg-shell input.pkg-switch:disabled { cursor: wait; opacity: .6; }
 .pkg-access-effects { margin: 8px 0 20px; padding-left: 20px; }
 .pkg-access-effects li { margin: 7px 0; }
-@media (forced-colors: active) { .pkg-switch::before { background: ButtonText; } .pkg-switch:checked::before { background: Highlight; } }
+@media (forced-colors: active) { .pkg-access-choice button[aria-pressed=true] { forced-color-adjust: none; border-color: Highlight !important; background: Highlight !important; color: HighlightText !important; } .pkg-switch::before { background: ButtonText; } .pkg-switch:checked::before { background: Highlight; } }
 @media (prefers-reduced-motion: reduce) { .pkg-switch, .pkg-switch::before { transition: none; } }
-@media (max-width: 700px) { .pkg-access-row:has(select) { flex-wrap: wrap; } .pkg-shell .pkg-access-row select { flex: 1 1 100%; } }
+@media (max-width: 650px) {
+  .pkg-access-open { flex-wrap: wrap; gap: 0 12px; position: relative; padding-right: 26px; }
+  .pkg-access-open::after { position: absolute; right: 4px; }
+  .pkg-access-open .pkg-entry-name { width: 100%; }
+}
+@media (max-width: 560px) { .pkg-access-device { flex-wrap: wrap; } .pkg-access-choice { flex: 1 1 100%; } .pkg-access-choice button { flex: 1; } }
 :root[data-theme=dark] .pkg-note, :root[data-theme=dark] .pkg-notice { background: #284b39; color: #d8f2e0; }
 :root[data-theme=dark] .pkg-error { background: #452c24; color: #ffd8cb; }
 :root[data-theme=dark] .pkg-badge-active { background: #284b39; color: #b8efc9; }
+:root[data-theme=dark] .pkg-access-waiting { color: #f0cd84; }
+:root[data-theme=dark] .pkg-access-badge { background: #463613; color: #fbe6b8; }
 :root[data-theme=dark] .pkg-primary { border-color: var(--pkg-control-border); }
 :root[data-theme=dark] .pkg-danger { color: #f4b2a5 !important; }
 :root { scroll-padding-top: var(--pkg-message-space, 92px); }
