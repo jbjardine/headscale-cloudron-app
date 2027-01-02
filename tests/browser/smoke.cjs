@@ -452,7 +452,7 @@ const {chromium} = require('playwright');
       if (name === 'devices') await page.waitForFunction(() => document.getElementById('refresh-devices')?.disabled === false);
       if (name === 'keys') await page.getByRole('heading', {name: 'Connect a device', exact: true}).waitFor();
       if (name === 'policy') await page.waitForFunction(() => document.getElementById('add-group')?.disabled === false);
-      if (name === 'apps') await page.waitForFunction(() => document.getElementById('apps-domains')?.disabled === false);
+      if (name === 'apps') await page.waitForFunction(() => document.getElementById('apps-switch')?.disabled === false);
       if (name === 'gateway') await page.waitForFunction(() => document.getElementById('save')?.disabled === false);
       if (name === 'settings') await page.getByText('Connected', {exact: true}).waitFor();
     };
