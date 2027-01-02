@@ -47,14 +47,14 @@ function layoutProblems() {
   if (document.documentElement.scrollWidth > innerWidth) problems.push('page is ' + document.documentElement.scrollWidth + ' px wide');
   const scope = document.querySelector('dialog[open]') || document.body;
   if (scope.scrollWidth > scope.clientWidth + 1) problems.push('content is wider than its ' + scope.tagName.toLowerCase());
-  scope.querySelectorAll('button, a.pkg-button, nav a').forEach(node => {
+  scope.querySelectorAll('button, a.pkg-button, nav a, .pkg-preference summary').forEach(node => {
     if (!node.checkVisibility()) return;
     range.selectNodeContents(node);const text = range.getBoundingClientRect(), box = node.getBoundingClientRect();
     if (text.left < box.left - 1 || text.right > box.right + 1 || text.top < box.top - 1 || text.bottom > box.bottom + 1 || box.left < -1 || box.right > innerWidth + 1) problems.push('clipped: ' + node.textContent);
   });
   scope.querySelectorAll('.pkg-brand').forEach(node => {
-    range.selectNodeContents(node);const name = range.getBoundingClientRect(), choices = document.querySelector('.pkg-preferences').getBoundingClientRect();
-    if (name.right > choices.left && name.bottom > choices.top && name.top < choices.bottom) problems.push('the name runs under the theme and language menus');
+    range.selectNodeContents(node);const name = range.getBoundingClientRect(), choices = document.querySelector('.pkg-theme').getBoundingClientRect();
+    if (name.bottom > choices.top) problems.push('the name runs under the theme and language menus');
   });
   scope.querySelectorAll('#language').forEach(node => {
     const style = getComputedStyle(node);canvas.font = style.font;
@@ -113,13 +113,14 @@ function layoutProblems() {
     await broken.context().close();
 
     // Both selectors; the choice survives a reload and applies to the other pages.
-    const chooser = await open('fr-FR'), menu = chooser.locator('.pkg-language select'), setting = chooser.locator('#language');
+    const chooser = await open('fr-FR'), menu = chooser.locator('.pkg-language'), setting = chooser.locator('#language');
     await visit(chooser, 'users');await speaks(chooser, 'fr', tr('Users'));
     for (const [select, value, code] of [[menu, 'en', 'en'], [setting, 'fr', 'fr'], [setting, 'en', 'en'], [menu, 'auto', 'fr'], [menu, 'en', 'en'], [setting, 'auto', 'fr']]) {
-      await visit(chooser, 'settings');await select.selectOption(value);
+      await visit(chooser, 'settings');
+      if (select === menu) { await menu.locator('summary').click();await menu.locator(`[data-value=${value}]`).click(); } else await select.selectOption(value);
       const say = text => code === 'fr' ? tr(text) : text;
       await speaks(chooser, code, say('Settings'));await chooser.reload();await speaks(chooser, code, say('Settings'));
-      assert.deepEqual([await menu.inputValue(), await setting.inputValue()], [value, value]);
+      assert.deepEqual([await menu.locator('[aria-pressed=true]').getAttribute('data-value'), await setting.inputValue()], [value, value]);
       await visit(chooser, 'devices');await speaks(chooser, code, say('Devices'));
     }
     await chooser.context().close();

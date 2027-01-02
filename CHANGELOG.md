@@ -7,7 +7,7 @@
 - **Settings** has two parts, this browser and the server. The address, versions and relay options unfold when you need them.
 - Fields, lists and buttons share the same height, in Safari too.
 - The theme now follows your system until you choose one. If you had chosen Light, choose it again. Each page tells the browser which theme it uses, so Safari and Dark Reader no longer darken a light console.
-- Theme and language are two small icons at the bottom of the menu, and also in Settings.
+- The menu shows the current theme and language in words. Tap one to change it: Automatic, Light or Dark for the theme. Both are also in Settings.
 
 ## 1.3.1 - 2027-01-02
 

@@ -15,7 +15,7 @@ STRING = r'"((?:[^"\\]|\\.)*)"'
 VOID = {"input", "br", "img", "hr"}
 ATTRIBUTES = ("placeholder", "title", "aria-label")
 # Names, values and code, the same in every language.
-UNTRANSLATED = {"Headscale", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "Accept", "Content-Type"}
+UNTRANSLATED = {"Headscale", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "Accept", "Content-Type", "Escape"}
 
 
 class Page(HTMLParser):

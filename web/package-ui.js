@@ -385,15 +385,36 @@
   function remember(name, value) { try { localStorage.setItem(name, value); } catch (_) { /* Private browsing can disable storage. */ } }
   var themes = {
     light: [function () { return t("Light"); }, [["circle", {cx:12,cy:12,r:4}], ["path", {d:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"}]]],
-    system: [function () { return t("Follow system"); }, [["rect", {x:3,y:4,width:18,height:13,rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
+    system: [function () { return t("Automatic"); }, [["circle", {cx:12,cy:12,r:9}], ["path", {d:"M12 3a9 9 0 0 1 0 18Z", fill:"currentColor"}]]],
     dark: [function () { return t("Dark"); }, [["path", {d:"M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"}]]]
   };
   function theme(value) { window.HeadscaleTheme.choose(value);showTheme(); }
   function showTheme() {
     var value = window.HeadscaleTheme.choice;
-    var menu = document.querySelector(".pkg-theme"), setting = activeView && activeView.main.querySelector("#theme");
-    menu.querySelector("select").value = value;if (setting) setting.value = value;
-    menu.querySelectorAll("svg").forEach(function (old) { old.remove(); });menu.prepend(icon(themes[value][1]));
+    var menu = document.querySelector(".pkg-theme"), summary = menu.querySelector("summary"), setting = activeView && activeView.main.querySelector("#theme");
+    if (setting) setting.value = value;
+    showChoice(menu, value, value === "system" ? t("Auto") : themes[value][0]());
+    summary.querySelectorAll("svg").forEach(function (old) { old.remove(); });summary.prepend(icon(themes[value][1]));
+  }
+  // A line of the menu with its current choice written on it. It opens the list of choices.
+  function choiceMenu(className, label, choices, choose) {
+    var menu = element("details", "pkg-preference " + className), summary = element("summary"), list = element("div", "pkg-preference-list");
+    summary.append(element("span", "pkg-preference-name", label), element("span", "pkg-preference-value"));list.setAttribute("role", "group");list.setAttribute("aria-label", label);
+    choices.forEach(function (choice) {
+      var button = element("button", "pkg-preference-choice"), text = element("span", "", choice[1]);button.type = "button";button.dataset.value = choice[0];if (choice[4]) text.lang = choice[4];
+      if (choice[2]) button.append(icon(choice[2]));
+      if (choice[3]) text.append(element("small", "", choice[3]));
+      button.append(text);button.addEventListener("click", function () { menu.open = false;summary.focus();choose(choice[0]); });list.append(button);
+    });
+    menu.append(summary, list);
+    menu.addEventListener("keydown", function (event) { if (event.key === "Escape" && menu.open) { menu.open = false;summary.focus(); } });
+    menu.addEventListener("focusout", function (event) { if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false; });
+    document.addEventListener("click", function (event) { if (!menu.contains(event.target)) menu.open = false; });
+    return menu;
+  }
+  function showChoice(menu, value, text) {
+    menu.querySelector(".pkg-preference-value").textContent = text;
+    menu.querySelectorAll("button").forEach(function (button) { button.setAttribute("aria-pressed", String(button.dataset.value === value)); });
   }
   function themeSelect(select) {
     ["system", "light", "dark"].forEach(function (value) { select.append(new Option(themes[value][0](), value)); });
@@ -583,13 +604,12 @@
       link.append(icon(entry[2]), element("span", "", entry[1]()));nav.appendChild(link);
     });
     var preferences = element("div", "pkg-preferences");
-    function preference(className, label, name, select) {
-      var box = element("label", "pkg-preference " + className);box.title = label;select.setAttribute("aria-label", name);
-      box.appendChild(select);preferences.appendChild(box);return box;
-    }
-    preference("pkg-theme", t("Theme"), t("Theme"), themeSelect(element("select")));
-    preference("pkg-language", t("Language"), "Language" + (language.code === "en" ? "" : " · " + t("Language")), languageSelect(element("select")))
-      .prepend(icon([["circle", {cx:12,cy:12,r:9}], ["path", {d:"M3 12h18M12 3c5 5.5 5 12.5 0 18-5-5.5-5-12.5 0-18Z"}]]));
+    preferences.append(
+      choiceMenu("pkg-theme", t("Theme"), ["system", "light", "dark"].map(function (value) { return [value, themes[value][0](), themes[value][1], value === "system" ? t("Follows your device") : ""]; }), theme),
+      choiceMenu("pkg-language", t("Language"), [["auto", t("Automatic"), null, t("Follows your browser")]].concat(Object.keys(language.names).map(function (code) { return [code, language.names[code], null, "", code]; })), chooseLanguage)
+    );
+    var globe = preferences.querySelector(".pkg-language summary");globe.title = "Language" + (language.code === "en" ? "" : " · " + t("Language"));globe.prepend(icon([["circle", {cx:12,cy:12,r:9}], ["path", {d:"M3 12h18M12 3c5 5.5 5 12.5 0 18-5-5.5-5-12.5 0-18Z"}]]));
+    showChoice(preferences.querySelector(".pkg-language"), language.choice, language.names[language.code]);
     sidebar.replaceChildren(brand, nav, preferences);document.title = pageTitle(document.title);
     var skip = element("a", "pkg-skip-link", t("Skip to content"));skip.href = "#main-content";document.body.prepend(skip);
     var column = element("div", "pkg-page"), footer = element("footer", "pkg-footer");

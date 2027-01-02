@@ -514,18 +514,22 @@ const {chromium} = require('playwright');
     await page.goForward();await ready('policy');
     assert.equal(await page.locator('.pkg-sidebar [aria-current=page]').textContent(), 'Access policy');
     assert(await page.evaluate(() => window.headscaleDocumentProbe), 'Back/forward replaced the document');
-    const themeMenu = page.locator('.pkg-sidebar').getByLabel('Theme', {exact: true});
-    await themeMenu.selectOption('dark');
+    // The menu shows the current theme in words, and its list says what each choice does.
+    const themeMenu = page.locator('.pkg-theme'), themeLine = themeMenu.locator('summary'), chooseTheme = async name => { await themeLine.click();await themeMenu.getByRole('button', {name}).click(); };
+    await themeLine.click();assert.deepEqual(await themeMenu.getByRole('button').allInnerTexts().then(texts => texts.map(text => text.replace(/\s+/g, ' ').trim())), ['Automatic Follows your device', 'Light', 'Dark']);
+    await page.keyboard.press('Escape');assert.equal(await themeMenu.evaluate(menu => menu.open), false);
+    await themeLine.click();await page.locator('h1').click();assert.equal(await themeMenu.evaluate(menu => menu.open), false);
+    await chooseTheme('Dark');assert.match(await themeLine.innerText(), /^Theme\s+Dark$/);
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     // The system decides until someone chooses, also where 1.3.1 had stored its own default.
     await page.emulateMedia({colorScheme: 'dark'});
     for (const [stored, choice, shown] of [[{}, 'system', 'dark'], [{'headscale-package-theme': 'light'}, 'system', 'dark'], [{'headscale-package-color-mode': 'light'}, 'light', 'light'], [{'headscale-package-theme': 'dark'}, 'dark', 'dark']]) {
       await page.evaluate(values => { localStorage.removeItem('headscale-package-color-mode');localStorage.removeItem('headscale-package-theme');for (const key in values) localStorage.setItem(key, values[key]); }, stored);
       await page.reload();await ready('policy');
-      assert.deepEqual([await themeMenu.inputValue(), await page.locator('html').getAttribute('data-theme')], [choice, shown], 'Wrong theme for ' + JSON.stringify(stored));
+      assert.deepEqual([await themeMenu.locator('[aria-pressed=true]').getAttribute('data-value'), await page.locator('html').getAttribute('data-theme')], [choice, shown], 'Wrong theme for ' + JSON.stringify(stored));
     }
     await page.emulateMedia({colorScheme: 'light'});
-    await themeMenu.selectOption('light');
+    await chooseTheme('Light');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     // Results stay on screen beside the control in use, on every page and however the page writes them.
     await page.setViewportSize({width: 390, height: 500});

@@ -269,7 +269,7 @@ async function capture(browser, base, shot, output) {
 
     await page.goto(`${base}/web/${shot.view}.html`, {waitUntil: 'networkidle'});
     await page.locator('footer[aria-label="Versions"]').getByText('Package').waitFor();
-    if (shot.dark) await page.locator('.pkg-theme select').selectOption('dark');
+    if (shot.dark) { await page.locator('.pkg-theme summary').click();await page.locator('.pkg-theme [data-value=dark]').click(); }
     if (shot.steps) await shot.steps(page);
     if (shot.fit) {
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
