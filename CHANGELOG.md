@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2 - 2027-01-02
+
+- The console has a lighter look: a white or black page, thin lines instead of stacked boxes, and green kept for the main action and what is active.
+- **Devices** and **Users** are aligned tables: name, address, last connection, machines and keys sit in the same columns on every row, and more of them fit on one screen. Copy a device address without opening its row.
+- **Settings** has two parts, this browser and the server. The address, versions and relay options unfold when you need them.
+- Fields, lists and buttons share the same height, in Safari too.
+- The theme now follows your system until you choose one. If you had chosen Light, choose it again. Each page tells the browser which theme it uses, so Safari and Dark Reader no longer darken a light console.
+- The menu shows the current theme and language in words. Tap one to change it: Automatic, Light or Dark for the theme. Both are also in Settings.
+- On a phone, the pages, theme and language fold behind one **Menu** button, so each page starts at the top of the screen.
+- Shorter texts on every page and in every dialog: what a title or button already says is gone, warnings stay. In **Access policy**, the explanations are folded under **Help**.
+
 ## 1.3.1 - 2027-01-02
 
 - **App access** has a new, simpler page. One switch and your apps are at the top: add or remove them one by one, or paste several addresses. Who has access appears once it is on, and the explanations are folded under **Help**.

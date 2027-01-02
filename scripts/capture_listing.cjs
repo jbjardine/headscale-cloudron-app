@@ -241,8 +241,8 @@ const SHOTS = [
     await page.locator('#connection-status').getByText('running', {exact: true}).waitFor();
   }},
   {name: 'settings', view: 'settings', async steps(page) {
-    await page.getByText('Advanced options').first().click();
-    await page.getByText('Headscale is responding.').waitFor();
+    await page.getByText('Address and versions').click();
+    await page.getByText('Connected', {exact: true}).waitFor();
   }},
   {name: 'mobile-devices', view: 'devices', viewport: {width: 390, height: 1000}},
   {name: 'mobile-app-access', view: 'apps', viewport: PHONE, fit: true, steps: openAppUsers},
@@ -269,7 +269,7 @@ async function capture(browser, base, shot, output) {
 
     await page.goto(`${base}/web/${shot.view}.html`, {waitUntil: 'networkidle'});
     await page.locator('footer[aria-label="Versions"]').getByText('Package').waitFor();
-    if (shot.dark) await page.getByRole('radio', {name: 'Dark', exact: true}).check();
+    if (shot.dark) { await page.locator('.pkg-theme summary').click();await page.locator('.pkg-theme [data-value=dark]').click(); }
     if (shot.steps) await shot.steps(page);
     if (shot.fit) {
       const height = await page.evaluate(() => document.documentElement.scrollHeight);

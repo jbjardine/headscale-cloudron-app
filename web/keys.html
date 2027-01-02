@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="darkreader-lock"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Connect a device · Headscale</title><link rel="icon" href="/web/headscale-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/web/package-ui.css">
   <script src="/web/language.js"></script><script src="/web/config.js"></script>
@@ -14,7 +14,6 @@
   </nav></aside>
   <main class="pkg-main">
     <h1>Connect a device</h1>
-    <p class="pkg-muted">Add a phone or computer to your private network.</p>
     <div id="message" role="status" aria-live="polite" hidden></div>
     <section class="pkg-card pkg-connect" aria-labelledby="connect-title">
       <h2 id="connect-title">What are you connecting?</h2>
@@ -28,7 +27,7 @@
         <option value="linux">Linux computer</option>
       </select>
       <ol id="connect-steps" class="pkg-connect-steps" hidden>
-        <li><h3>Install Tailscale</h3><p>Open the app on the device you want to connect.</p><a class="pkg-inline-link" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Get Tailscale</a></li>
+        <li><h3>Install Tailscale</h3><a class="pkg-inline-link" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Get Tailscale</a></li>
         <li><h3 id="connect-action">Enter the server address</h3><p id="connect-instructions"></p>
           <div id="connect-address-row" class="pkg-connect-copy" hidden>
             <label for="connect-address">Server address</label><output id="connect-address"></output>
@@ -41,13 +40,13 @@
           <p id="connect-preview-note" class="pkg-field-help" hidden>This demo address works on this computer only. Use your real Headscale address on another device.</p>
           <a id="connect-help" class="pkg-inline-link" target="_blank" rel="noopener noreferrer">Show Tailscale’s steps</a>
         </li>
-        <li><h3>Approve the device</h3><p>Open the link Tailscale gives you. You will see one of these pages:</p>
+        <li><h3>Approve the device</h3><p>Open the link Tailscale gives you. It shows:</p>
           <ul>
             <li><strong>A sign-in page:</strong> sign in, then choose <strong>Confirm registration</strong>.</li>
-            <li><strong>A page with a command:</strong> you do not need to run it. Copy it and paste it below.</li>
+            <li><strong>A page with a command:</strong> copy it and paste it below.</li>
           </ul>
           <details id="connect-register" class="pkg-connect-register">
-            <summary>Headscale shows a command instead of a sign-in page? Paste it here</summary>
+            <summary>Paste the command</summary>
             <form id="connect-register-form">
               <label for="connect-code">Command from the Headscale page</label>
               <input id="connect-code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="headscale auth register --auth-id …" aria-describedby="connect-code-help">
@@ -61,13 +60,12 @@
               <div class="pkg-actions"><button id="connect-add" class="pkg-button pkg-primary" disabled>Add this device</button></div>
               <p id="connect-register-message" role="status" aria-live="polite" hidden></p>
             </form>
-          </details>
-          <p>Return to Tailscale and check that it says <strong>Connected</strong>.</p></li>
+          </details></li>
       </ol>
     </section>
     <details class="pkg-card pkg-advanced" id="key-options">
       <summary>Advanced options <span class="pkg-muted">Enrollment keys</span></summary>
-      <p class="pkg-muted">Create a key for a server, an automated setup, or a device that cannot open a browser.</p>
+      <p class="pkg-muted">For a server or a device without a browser.</p>
       <section class="pkg-card" aria-labelledby="create-title">
         <h2 id="create-title">New key</h2>
         <form id="key-form">

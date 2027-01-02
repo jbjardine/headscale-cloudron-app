@@ -1,13 +1,12 @@
 window.HeadscalePackage.register("settings", function (ui, page) {
   "use strict";
   var $ = page.id, t = ui.t;
-  $("login-server").value = "";$("login-server").placeholder = t("Loading…");$("theme").value = ui.stored("headscale-package-theme", "light");
-  $("theme").addEventListener("change", function () { ui.theme($("theme").value); });
+  $("login-server").value = "";$("login-server").placeholder = t("Loading…");ui.themeSelect($("theme"));
   ui.languageSelect($("language"));
   async function connection() {
     $("test-connection").disabled = true;$("server-status").textContent = t("Checking connection…");
     try {
-      await ui.api("/api/v1/user");$("server-status").replaceChildren(ui.element("span", "pkg-badge pkg-badge-active", t("Connected")), document.createTextNode(t("Headscale is responding.")));
+      await ui.api("/api/v1/user");$("server-status").replaceChildren(ui.element("span", "pkg-badge pkg-badge-active", t("Connected")));
       $("connection-checked").textContent = t("Last checked: {date}", {date: ui.date(new Date().toISOString())});ui.message("");
     } catch (error) { $("server-status").textContent = t("Connection unavailable");ui.message(error.message, true); }
     finally { $("test-connection").disabled = false; }
@@ -24,8 +23,8 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   var mainApp = ui.packageInfo().then(function (info) {
     if (!info.consoleSeparated) return "";
     var name = info.coordinationOrigin ? t("your main Headscale app ({host})", {host: new URL(info.coordinationOrigin).host}) : t("your main Headscale app");
-    $("main-app-note").textContent = t("This app only shows the console. For the port, the terminal, files and restarts mentioned below, use {app} in Cloudron.", {app: name});$("main-app-note").hidden = false;
-    $("separate-text").textContent = t("This app is the console of {app}. You can put it behind the Cloudron VPN, or return to one app.", {app: name});
+    $("main-app-note").textContent = t("For the port, terminal, files and restarts mentioned below, use {app} in Cloudron.", {app: name});$("main-app-note").hidden = false;
+    $("separate-text").textContent = t("This app is the console of {app}.", {app: name});
     return name;
   }).catch(function () { return ""; });
   var relay = null;
@@ -55,8 +54,8 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   function showPort(data) {
     var port = data.stunPort, problem = $("relay-port-problem"), app = mainName || t("this app");
     $("relay-port").textContent = !port ? t("Off in Cloudron") : data.running ? t("UDP {port} · not tested", {port: port}) : "UDP " + port;
-    $("relay-port-help").textContent = port ? t("Devices use this port to find a direct path to each other. It is set in Cloudron, under Location → Port bindings of {app}. Also allow UDP {port} in your hosting provider’s firewall: Cloudron cannot open it there.", {app: app, port: port}) :
-      t("The relay still works over HTTPS, but devices get no help from it to find a direct path. To turn the port on, enable “DERP STUN Port” in Cloudron, under Location → Port bindings of {app}. Cloudron then restarts that app.", {app: app});
+    $("relay-port-help").textContent = port ? t("Set in Cloudron, under Location → Port bindings of {app}. Also allow UDP {port} in your hosting provider’s firewall.", {app: app, port: port}) :
+      t("Without this port, the relay does not help devices find a direct path. Turn on “DERP STUN Port” in Cloudron, under Location → Port bindings of {app}: that app restarts.", {app: app});
     problem.hidden = !data.stunUnreached;
     problem.textContent = data.stunUnreached ? t("This port gets no answer: Cloudron forwards it to port 3478, but Headscale is set to listen on {address}. In config.yaml, set derp.server.stun_listen_addr to \"0.0.0.0:3478\", then restart {app}.", {address: data.stunUnreached, app: mainName || t("the app")}) : "";
     $("relay-check").hidden = !data.running;$("relay-command").textContent = "tailscale debug derp " + data.regionId;
@@ -65,15 +64,16 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   function showRelay(data) {
     var badge = ui.element("span", "pkg-badge"), text;
     if (data.editable === false) {
-      $("relay-form").hidden = true;badge.textContent = t("Managed by hand");
+      $("relay-more").hidden = true;badge.textContent = t("Managed by hand");
       $("relay-status").replaceChildren(badge, document.createTextNode(ui.serverText(data.reason)));return;
     }
-    relay = data;$("relay-form").hidden = false;
+    relay = data;$("relay-form").hidden = false;$("relay-more").hidden = false;
+    // What needs attention is never folded away.
+    if (data.stunUnreached || data.running && !data.verifyClients) $("relay-more").open = true;
     if (data.running === null) { badge.textContent = t("Unknown");text = t("Headscale did not report the relay state."); }
     else if (data.running !== data.enabled) { badge.textContent = data.running ? t("On") : t("Off");text = t("The saved setting is not active yet. Save again to restart Headscale."); }
     else if (data.running) {
-      badge.textContent = t("On");text = [t("The relay runs on this server."),
-        data.publicRelays ? t("Devices can also use Tailscale’s public relays.") : data.otherMaps ? t("Devices can also use your other configured relays.") : t("It is the only relay your devices can use."),
+      badge.textContent = t("On");text = [data.publicRelays ? t("Devices can also use Tailscale’s public relays.") : data.otherMaps ? t("Devices can also use your other configured relays.") : t("It is the only relay your devices can use."),
         data.stunUnreached ? t("Its STUN port gets no answer.") : data.stunPort ? "" : t("Its STUN port is off in Cloudron.")].filter(Boolean).join(" ");
     }
     else { badge.textContent = t("Off");text = data.publicRelays ? t("Devices use Tailscale’s public relays.") : t("Devices use your other configured relays."); }
@@ -90,7 +90,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   async function loadRelay() {
     mainName = await mainApp;
     try { showRelay(await ui.api("/api/v1/package/relay")); }
-    catch (error) { $("relay-form").hidden = true;$("relay-status").textContent = t("Relay settings unavailable: {reason}", {reason: error.message}); }
+    catch (error) { $("relay-more").hidden = true;$("relay-status").textContent = t("Relay settings unavailable: {reason}", {reason: error.message}); }
   }
   ["relay-enabled", "relay-ipv4", "relay-ipv6", "relay-public", "relay-verify"].forEach(function (id) { $(id).addEventListener("input", relayChanged); });
   ["ipv4", "ipv6"].forEach(function (name) { $("relay-" + name).addEventListener("input", function () { addressError(name); }); });
@@ -112,7 +112,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
     else if (!values.enabled && relay.enabled) effects = (values.publicRelays ? t("Devices connected through this relay lose that path and switch to Tailscale’s public relays.") :
       t("Devices connected through this relay lose that path and switch to your other configured relays.")) + " ";
     var saved = null, conflict = false;
-    var dialog = ui.formDialog(t("Restart Headscale?"), effects + t("Headscale restarts to apply the relay settings, usually within a few seconds. If it does not start, the previous settings are put back, which can take a minute more."), [], t("Save and restart"), async function () {
+    var dialog = ui.formDialog(t("Restart Headscale?"), effects + t("Usually takes a few seconds. If Headscale does not start, the previous settings come back."), [], t("Save and restart"), async function () {
       try {
         saved = await ui.api("/api/v1/package/relay", {method: "PUT", body: values});
         showRelay(saved);
@@ -125,7 +125,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
     // After the dialog has given the focus back.
     if (dialog) dialog.addEventListener("close", function () {
       if (conflict) relayResult(changedElsewhere, true);
-      if (saved) relayResult(t("Relay settings saved. Headscale restarted.") + (saved.layoutKept === false ? " " + t("config.yaml was rewritten without its comments; the previous file still has them.") : ""));
+      if (saved) relayResult(t("Relay settings saved.") + (saved.layoutKept === false ? " " + t("config.yaml was rewritten without its comments; the previous file still has them.") : ""));
     });
   });
   // IPv6 for the whole network.
@@ -146,9 +146,9 @@ window.HeadscalePackage.register("settings", function (ui, page) {
       badge.textContent = t("Unavailable");$("ipv-status").replaceChildren(badge, document.createTextNode(ui.serverText(data.reason)));return;
     }
     badge.textContent = data.ipv6 ? t("IPv4 and IPv6") : t("IPv4 only");
-    if (data.ipv6) text = t("Devices can use both addresses.");
+    if (data.ipv6) text = "";
     else if (data.leftover) text = ui.n(data.leftover, "{count} device still has an IPv6 address, because the range was removed by hand.", "{count} devices still have an IPv6 address, because the range was removed by hand.");
-    else text = t("Devices have one address each.") + (data.saved && data.saved.devices ? " " + ui.n(data.saved.devices, "Their former IPv6 addresses are saved, for {count} device.", "Their former IPv6 addresses are saved, for {count} devices.") : "");
+    else text = data.saved && data.saved.devices ? ui.n(data.saved.devices, "Their former IPv6 addresses are saved, for {count} device.", "Their former IPv6 addresses are saved, for {count} devices.") : "";
     $("ipv-status").replaceChildren(badge, document.createTextNode((data.notice ? ui.serverText(data.notice) + " " : "") + text));
     fillList($("ipv-blocking"), data.ipv6 ? t("Before you can turn IPv6 off, correct the following. These would stop working:") : t("Before you can turn IPv6 on, remove these addresses from your rules:"), data.blocking);
     fillList($("ipv-mentions"), ui.n(data.mentions.length, "{count} setting names an IPv6 address", "{count} settings name an IPv6 address"), data.mentions);
@@ -182,7 +182,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
     dialog.querySelector("form > p").after(list);
     dialog.addEventListener("close", function () {
       if (conflict) ipResult(changedElsewhere, true);
-      if (saved) ipResult(off ? t("IPv6 is off. Every device kept its IPv4 address.") : t("IPv6 is on. Every address was checked."));
+      if (saved) ipResult(off ? t("IPv6 is off.") : t("IPv6 is on."));
     });
   });
   // An IP version change rewrites config.yaml: keep what is typed in the relay form.

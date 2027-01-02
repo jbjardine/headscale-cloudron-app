@@ -1,38 +1,33 @@
 <!doctype html>
 <html lang="en"><head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="darkreader-lock"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Settings · Headscale</title><link rel="icon" href="/web/headscale-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/web/package-ui.css">
   <script src="/web/language.js"></script><script src="/web/config.js"></script><script src="/web/package-ui.js" defer></script><script src="/web/settings.js" defer></script>
 </head><body class="pkg-shell">
   <aside class="pkg-sidebar"></aside><main class="pkg-main">
     <h1>Settings</h1>
     <div id="message" role="status" aria-live="polite" hidden></div>
-    <div class="pkg-layout">
-      <section class="pkg-card"><h2>Getting started</h2><div id="server-status" class="pkg-status" role="status">Checking connection…</div>
-        <p>Connect a phone or computer to your private network.</p>
-        <div class="pkg-actions"><a class="pkg-button pkg-primary" href="/web/keys.html">Connect a device</a></div>
-        <details class="pkg-advanced"><summary>Advanced options <span class="pkg-muted">Connection details</span></summary>
+    <section class="pkg-card pkg-settings" aria-labelledby="browser-title"><h2 id="browser-title">Display in this browser</h2>
+      <div class="pkg-setting"><label for="theme">Theme</label><select id="theme"></select></div>
+      <div class="pkg-setting"><label for="language">Language</label><select id="language"></select></div>
+    </section>
+    <p id="main-app-note" class="pkg-note" hidden></p>
+    <section class="pkg-card pkg-settings" aria-labelledby="server-title"><h2 id="server-title">Server</h2>
+      <div class="pkg-setting"><h3>Connection</h3><div id="server-status" class="pkg-status" role="status">Checking connection…</div>
+        <details class="pkg-advanced"><summary>Address and versions</summary>
           <label for="login-server">Server address</label><input id="login-server" readonly>
           <div class="pkg-actions"><button id="test-connection" class="pkg-button" type="button">Test connection</button></div>
           <p id="connection-checked" class="pkg-field-help"></p>
-          <h3>Versions</h3><dl id="versions" class="pkg-facts"><dt>App package</dt><dd>Loading…</dd></dl>
+          <dl id="versions" class="pkg-facts"><dt>App package</dt><dd>Loading…</dd></dl>
         </details>
-      </section>
-      <section class="pkg-card"><h2>Appearance</h2><label for="theme">Theme</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">Follow system</option></select>
-        <label for="language">Language</label><select id="language"></select>
-        <p class="pkg-field-help">Saved for all pages in this browser. “Automatic” follows the language of the browser.</p>
-      </section>
-      <section class="pkg-card"><h2>Separate console</h2>
-        <p id="separate-text">Move this console to a second Headscale app, which you can put behind the Cloudron VPN. Your devices still connect without it.</p>
-        <div class="pkg-actions"><a class="pkg-button" href="/web/console.html">Manage the separate console</a></div>
-      </section>
-    </div>
-    <p id="main-app-note" class="pkg-note" hidden></p>
-    <section class="pkg-card pkg-derp-card" aria-labelledby="relay-title">
-      <h2 id="relay-title">Relay (DERP)</h2>
-      <p class="pkg-muted">Devices connect directly when they can. When a network prevents it, their traffic goes through a relay, still encrypted between the devices. Tailscale’s public relays do this by default; you can also run your own here.</p>
+      </div>
+      <div class="pkg-setting"><h3>Separate console</h3><p id="separate-text" class="pkg-muted">Put this console behind the Cloudron VPN, in a second app.</p>
+        <a class="pkg-button" href="/web/console.html">Manage the separate console</a></div>
+      <div class="pkg-setting pkg-derp-card" role="group" aria-labelledby="relay-title"><h3 id="relay-title">Relay (DERP)</h3>
       <div id="relay-status" class="pkg-status" role="status">Loading relay settings…</div>
       <p id="relay-result" class="pkg-notice pkg-derp-result" tabindex="-1" hidden></p>
+      <details id="relay-more" class="pkg-more"><summary>Configure the relay</summary>
+      <p class="pkg-muted">A relay carries the encrypted traffic of devices that cannot reach each other directly.</p>
       <form id="relay-form" hidden>
         <label class="pkg-check"><input id="relay-enabled" type="checkbox">Run a relay on this server</label>
         <div id="relay-options">
@@ -42,7 +37,7 @@
             <p id="relay-port-problem" class="pkg-notice pkg-error" hidden></p>
           </div>
           <details id="relay-check" class="pkg-derp-advanced" hidden><summary>Test the relay and its port</summary>
-            <p>This page cannot see your firewall. On a connected computer outside this server’s network, run:</p>
+            <p>On a connected computer outside this server’s network, run:</p>
             <div class="pkg-derp-command"><code id="relay-command"></code><button id="relay-copy" class="pkg-button" type="button">Copy command</button></div>
             <dl class="pkg-facts pkg-derp-answers">
               <dt>Relay works</dt><dd>“Successfully established a DERP connection”</dd>
@@ -59,7 +54,7 @@
             <div><label for="relay-ipv4">Public IPv4 (optional)</label><input id="relay-ipv4" autocomplete="off" spellcheck="false" aria-describedby="relay-ipv4-error relay-address-help"><p id="relay-ipv4-error" class="pkg-derp-error" hidden></p></div>
             <div><label for="relay-ipv6">Public IPv6 (optional)</label><input id="relay-ipv6" autocomplete="off" spellcheck="false" aria-describedby="relay-ipv6-error relay-address-help"><p id="relay-ipv6-error" class="pkg-derp-error" hidden></p></div>
           </div>
-          <p id="relay-address-help" class="pkg-field-help">The addresses of this server. They let devices reach the relay when DNS does not work.</p>
+          <p id="relay-address-help" class="pkg-field-help">To reach the relay when DNS does not work.</p>
         </div>
         <details class="pkg-derp-advanced"><summary>Advanced options <span class="pkg-muted">Public relays</span></summary>
           <label class="pkg-check"><input id="relay-public" type="checkbox">Also offer Tailscale’s public relays</label>
@@ -68,17 +63,16 @@
         </details>
         <div class="pkg-actions"><button id="relay-save" class="pkg-button pkg-primary" type="submit" disabled>Save and restart Headscale</button></div>
         <p class="pkg-field-help">The previous settings are kept in <code>/app/data/config.yaml.previous</code>.</p>
-      </form>
-    </section>
-    <section class="pkg-card pkg-ipv-card" aria-labelledby="ipv-title">
-      <h2 id="ipv-title">IPv6 addresses</h2>
-      <p class="pkg-muted">Each device has an IPv4 and an IPv6 address on your private network. You can give up IPv6 for the whole network and keep one address per device.</p>
+      </form></details>
+      </div>
+      <div class="pkg-setting pkg-ipv-card" role="group" aria-labelledby="ipv-title"><h3 id="ipv-title">IPv6 addresses</h3>
       <div id="ipv-status" class="pkg-status" role="status">Loading IP versions…</div>
       <p id="ipv-result" class="pkg-notice" tabindex="-1" hidden></p>
       <div id="ipv-form" hidden>
         <div id="ipv-blocking" class="pkg-note pkg-ipv-warning" hidden><p></p><ul></ul><p><a href="/web/policy.html">Open the access policy</a> · <a href="/web/gateway.html">Open the gateway</a></p></div>
         <details id="ipv-mentions" hidden><summary></summary><ul></ul></details>
-        <div class="pkg-actions"><button id="ipv-change" class="pkg-button" type="button"></button></div>
+        <button id="ipv-change" class="pkg-button" type="button"></button>
+      </div>
       </div>
     </section>
   </main>

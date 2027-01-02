@@ -176,7 +176,6 @@
     }).catch(function () {
       if (dialog.isConnected) command.textContent = t("Server address unavailable. Reload before copying a connection command.");
     });
-    dialog.appendChild(element("p", "pkg-note", t("Key expiry does not disconnect registered machines.")));
     var footer = element("div", "pkg-actions pkg-dialog-footer");
     var close = element("button", "pkg-button", t("Close"));
     close.type = "button";
@@ -192,6 +191,13 @@
   function date(value, fallback) {
     var parsed = value && new Date(value);
     return parsed && !isNaN(parsed.getTime()) ? parsed.toLocaleString(language.locale, {dateStyle: "medium", timeStyle: "short"}) : (fallback || "—");
+  }
+
+  // "3 days ago", in the language of the page.
+  function ago(value) {
+    var seconds = (Date.parse(value) - Date.now()) / 1000, units = [["year", 31536000], ["month", 2592000], ["day", 86400], ["hour", 3600], ["minute", 60]];
+    var unit = units.find(function (item) { return Math.abs(seconds) >= item[1]; }) || ["minute", 60];
+    return new Intl.RelativeTimeFormat(language.locale, {numeric: "auto"}).format(Math.round(seconds / unit[1]) || -1, unit[0]);
   }
 
   function keyState(key) {
@@ -376,16 +382,43 @@
 
   function stored(name, fallback) { try { return localStorage.getItem(name) || fallback; } catch (_) { return fallback; } }
   function remember(name, value) { try { localStorage.setItem(name, value); } catch (_) { /* Private browsing can disable storage. */ } }
-  function theme(value) {
-    if (!["light", "dark", "system"].includes(value)) value = "light";
-    remember("headscale-package-theme", value);
-    document.documentElement.dataset.theme = value === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : value;
-    document.querySelectorAll(".pkg-theme input").forEach(function (input) { input.checked = input.value === value; });
-    var setting = activeView && activeView.main.querySelector("#theme");
+  var themes = {
+    light: [function () { return t("Light"); }, [["circle", {cx:12,cy:12,r:4}], ["path", {d:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"}]]],
+    system: [function () { return t("Automatic"); }, [["circle", {cx:12,cy:12,r:9}], ["path", {d:"M12 3a9 9 0 0 1 0 18Z", fill:"currentColor"}]]],
+    dark: [function () { return t("Dark"); }, [["path", {d:"M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"}]]]
+  };
+  function theme(value) { window.HeadscaleTheme.choose(value);showTheme(); }
+  function showTheme() {
+    var value = window.HeadscaleTheme.choice;
+    var menu = document.querySelector(".pkg-theme"), summary = menu.querySelector("summary"), setting = activeView && activeView.main.querySelector("#theme");
     if (setting) setting.value = value;
+    showChoice(menu, value, value === "system" ? t("Auto") : themes[value][0]());
+    summary.querySelectorAll("svg").forEach(function (old) { old.remove(); });summary.prepend(icon(themes[value][1]));
   }
-  theme(stored("headscale-package-theme", "light"));
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { if (stored("headscale-package-theme", "light") === "system") theme("system"); });
+  // A line of the menu with its current choice written on it. It opens the list of choices.
+  function choiceMenu(className, label, choices, choose) {
+    var menu = element("details", "pkg-preference " + className), summary = element("summary"), list = element("div", "pkg-preference-list");
+    summary.append(element("span", "pkg-preference-name", label), element("span", "pkg-preference-value"));list.setAttribute("role", "group");list.setAttribute("aria-label", label);
+    choices.forEach(function (choice) {
+      var button = element("button", "pkg-preference-choice"), text = element("span", "", choice[1]);button.type = "button";button.dataset.value = choice[0];if (choice[4]) text.lang = choice[4];
+      if (choice[2]) button.append(icon(choice[2]));
+      if (choice[3]) text.append(element("small", "", choice[3]));
+      button.append(text);button.addEventListener("click", function () { menu.open = false;summary.focus();choose(choice[0]); });list.append(button);
+    });
+    menu.append(summary, list);
+    menu.addEventListener("keydown", function (event) { if (event.key === "Escape" && menu.open) { event.preventDefault();menu.open = false;summary.focus(); } });
+    menu.addEventListener("focusout", function (event) { if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false; });
+    document.addEventListener("click", function (event) { if (!menu.contains(event.target)) menu.open = false; });
+    return menu;
+  }
+  function showChoice(menu, value, text) {
+    menu.querySelector(".pkg-preference-value").textContent = text;
+    menu.querySelectorAll("button").forEach(function (button) { button.setAttribute("aria-pressed", String(button.dataset.value === value)); });
+  }
+  function themeSelect(select) {
+    ["system", "light", "dark"].forEach(function (value) { select.append(new Option(themes[value][0](), value)); });
+    select.value = window.HeadscaleTheme.choice;select.addEventListener("change", function () { theme(select.value); });return select;
+  }
 
   function icon(shapes) {
     var ns = "http://www.w3.org/2000/svg";
@@ -423,6 +456,7 @@
     var title = element("div", "pkg-mast-title");
     heading.before(mast);mast.appendChild(title);title.appendChild(heading);
     if (description && description.matches("p.pkg-muted")) title.appendChild(description);
+    var actions = main.querySelector(":scope > .pkg-mast-actions");if (actions) mast.appendChild(actions);
     dismissible(main);
   }
 
@@ -568,19 +602,26 @@
       var link = element("a");link.href = "/web/" + entry[0] + ".html";
       link.append(icon(entry[2]), element("span", "", entry[1]()));nav.appendChild(link);
     });
-    var modes = element("fieldset", "pkg-theme");modes.setAttribute("aria-label", t("Color mode"));
-    [["light", t("Light"), [["circle", {cx:12,cy:12,r:4}], ["path", {d:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"}]]],
-     ["system", t("System"), [["rect", {x:3,y:4,width:18,height:13,rx:2}], ["path", {d:"M8 21h8m-4-4v4"}]]],
-     ["dark", t("Dark"), [["path", {d:"M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"}]]]].forEach(function (entry) {
-      var label = element("label"), input = element("input"), badge = element("span");
-      label.title = entry[1];input.type = "radio";input.name = "headscale-color-mode";input.value = entry[0];input.setAttribute("aria-label", entry[1]);
-      input.addEventListener("change", function () { theme(input.value); });badge.appendChild(icon(entry[2]));label.append(input, badge);modes.appendChild(label);
-    });
-    var languages = element("label", "pkg-language"), choices = languageSelect(element("select"));
-    languages.title = t("Language");choices.setAttribute("aria-label", "Language" + (language.code === "en" ? "" : " · " + t("Language")));
-    languages.append(icon([["circle", {cx:12,cy:12,r:9}], ["path", {d:"M3 12h18M12 3c5 5.5 5 12.5 0 18-5-5.5-5-12.5 0-18Z"}]]), choices);
-    var preferences = element("div", "pkg-preferences");preferences.append(modes, languages);
-    sidebar.replaceChildren(brand, nav, preferences);document.title = pageTitle(document.title);
+    var preferences = element("div", "pkg-preferences");
+    preferences.append(
+      choiceMenu("pkg-theme", t("Theme"), ["system", "light", "dark"].map(function (value) { return [value, themes[value][0](), themes[value][1], value === "system" ? t("Follows your device") : ""]; }), theme),
+      choiceMenu("pkg-language", t("Language"), [["auto", t("Automatic"), null, t("Follows your browser")]].concat(Object.keys(language.names).map(function (code) { return [code, language.names[code], null, "", code]; })), chooseLanguage)
+    );
+    var globe = preferences.querySelector(".pkg-language summary");globe.title = "Language" + (language.code === "en" ? "" : " · " + t("Language"));globe.prepend(icon([["circle", {cx:12,cy:12,r:9}], ["path", {d:"M3 12h18M12 3c5 5.5 5 12.5 0 18-5-5.5-5-12.5 0-18Z"}]]));
+    showChoice(preferences.querySelector(".pkg-language"), language.choice, language.names[language.code]);
+    // On a phone, the pages, theme and language stay folded behind this button.
+    var menu = element("button", "pkg-button pkg-menu-button");menu.type = "button";menu.append(icon([["path", {d:"M4 7h16M4 12h16M4 17h16"}]]), element("span", "", t("Menu")));
+    nav.id = "pkg-navigation";menu.setAttribute("aria-controls", nav.id);
+    function openMenu(open) {
+      if (!open && menu.offsetParent && (nav.contains(document.activeElement) || preferences.contains(document.activeElement))) menu.focus({preventScroll: true});
+      sidebar.classList.toggle("pkg-menu-open", open);menu.setAttribute("aria-expanded", String(open));
+    }
+    menu.addEventListener("click", function () { openMenu(!sidebar.classList.contains("pkg-menu-open")); });
+    nav.addEventListener("click", function (event) { if (event.target.closest("a") && !event.metaKey && !event.ctrlKey) openMenu(false); });
+    sidebar.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.defaultPrevented) openMenu(false); });
+    document.addEventListener("click", function (event) { if (!sidebar.contains(event.target)) openMenu(false); });
+    openMenu(false);
+    sidebar.replaceChildren(brand, menu, nav, preferences);document.title = pageTitle(document.title);
     var skip = element("a", "pkg-skip-link", t("Skip to content"));skip.href = "#main-content";document.body.prepend(skip);
     var column = element("div", "pkg-page"), footer = element("footer", "pkg-footer");
     var versions = element("div", "pkg-footer-inner");footer.setAttribute("aria-label", t("Versions"));footer.appendChild(versions);
@@ -594,7 +635,7 @@
     var position = Number.isInteger(history.state && history.state.headscalePosition) ? history.state.headscalePosition : 0;
     history.replaceState({headscalePosition: position}, "", initial);
     history.scrollRestoration = "manual";
-    activate(prepare(main, initial, position));theme(stored("headscale-package-theme", "light"));
+    activate(prepare(main, initial, position));showTheme();
 
     document.addEventListener("click", function (event) {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
@@ -627,8 +668,8 @@
   }
 
   window.HeadscalePackage = { api: api, element: element, userName: userName, ruleName: ruleName, RULE_NAME: RULE_NAME, RULE_NAME_LENGTH: RULE_NAME_LENGTH, registrationCode: registrationCode, copy: copy, showCreatedKey: showCreatedKey,
-    date: date, keyState: keyState, keyTable: keyTable, message: message, formDialog: formDialog,
-    stored: stored, remember: remember, theme: theme, register: register, packageInfo: packageInfo,
+    date: date, ago: ago, keyState: keyState, keyTable: keyTable, message: message, formDialog: formDialog,
+    stored: stored, remember: remember, themeSelect: themeSelect, register: register, packageInfo: packageInfo,
     coordinationOrigin: coordinationOrigin, t: t, n: language.n, phrase: language.phrase, serverText: language.message, stateName: stateName, languageSelect: languageSelect };
   language.ready.then(navigation).finally(function () { document.documentElement.classList.remove("pkg-translating"); });
 })();
