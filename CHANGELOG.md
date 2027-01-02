@@ -8,6 +8,8 @@
 - Fields, lists and buttons share the same height, in Safari too.
 - The theme now follows your system until you choose one. If you had chosen Light, choose it again. Each page tells the browser which theme it uses, so Safari and Dark Reader no longer darken a light console.
 - The menu shows the current theme and language in words. Tap one to change it: Automatic, Light or Dark for the theme. Both are also in Settings.
+- On a phone, the pages, theme and language fold behind one **Menu** button, so each page starts at the top of the screen.
+- **Access policy** is shorter: its explanations are folded under **Help**.
 
 ## 1.3.1 - 2027-01-02
 

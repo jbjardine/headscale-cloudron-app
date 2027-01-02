@@ -16,6 +16,8 @@ Devices are grouped by user by default, with search, a user filter, sorting and 
 
 The console is available in English and French. It follows the language of the browser; pick another one under **Language** in the navigation or in **Settings**. The choice is kept in this browser and does not affect other people. Cloudron does not document a way to pass its own language to apps, so it is not used.
 
+On a phone, tap **Menu** to see the pages, theme and language.
+
 The theme follows your system. Choose Automatic, Light or Dark under **Theme** in the navigation or in **Settings**; the choice is kept in this browser.
 
 ![Devices screen in the dark theme](screenshots/devices-dark.png)

@@ -461,23 +461,29 @@ const {chromium} = require('playwright');
       if (name === 'settings') await page.getByText('Connected', {exact: true}).waitFor();
     };
     // Check every page, both direct entry and navigation, at the reported width and at phone width.
+    const menuButton = page.locator('.pkg-menu-button'), pageMenu = page.locator('.pkg-sidebar nav');
+    const unfold = async () => { if (await menuButton.isVisible()) await menuButton.click(); };
+    const openPage = async (name, label) => { await unfold();await page.locator('.pkg-sidebar').getByRole('link', {name: label, exact: true}).click();await ready(name); };
     for (const [size, viewport] of [['desktop', {width: 1366, height: 900}], ['reported', {width: 1039, height: 911}], ['mobile', {width: 390, height: 844}]]) {
       await page.setViewportSize(viewport);await page.goto(base + '/web/');await ready('users');
       assert.equal(await page.locator('.pkg-sidebar [aria-current=page]').textContent(), 'Users');
       await page.evaluate(() => { window.headscaleDocumentProbe = true; });
       let shared;
       for (const [name, label] of pages) {
-        await page.locator('.pkg-sidebar').getByRole('link', {name: label, exact: true}).click();await ready(name);
+        await openPage(name, label);
+        assert.equal(await menuButton.isVisible(), size === 'mobile');assert.equal(await pageMenu.isVisible(), size !== 'mobile', name + ': the phone menu stayed open');
         assert(await page.evaluate(() => window.headscaleDocumentProbe), name + ': navigation replaced the document');
         assert.equal(await page.locator('.pkg-sidebar nav a').count(), pages.length);
         assert.equal(await page.locator('.pkg-sidebar [aria-current=page]').count(), 1);
         assert.equal(await page.locator('.pkg-sidebar [aria-current=page]').textContent(), label);
+        await unfold();
         const layout = await page.evaluate(() => {
           const boxes = [...document.querySelectorAll('.pkg-brand, .pkg-sidebar nav a')].map(el => el.getBoundingClientRect());
           const overlaps = boxes.some((a, i) => boxes.slice(i + 1).some(b => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)));
           const title = document.querySelector('h1').getBoundingClientRect();
           return {overlaps, overflow: document.documentElement.scrollWidth > innerWidth, shared: [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('.pkg-sidebar')).backgroundColor, title.x, title.y]};
         });
+        await unfold();
         assert.equal(layout.overlaps, false, name + ': navigation overlaps');
         assert.equal(layout.overflow, false, name + ': horizontal overflow at ' + size);
         if (name === 'users' || name === 'devices') {
@@ -533,10 +539,20 @@ const {chromium} = require('playwright');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     // Results stay on screen beside the control in use, on every page and however the page writes them.
     await page.setViewportSize({width: 390, height: 500});
+    // The phone menu opens from its button and closes with Escape, its button or a tap elsewhere.
+    const folded = async () => { assert.equal(await menuButton.getAttribute('aria-expanded'), 'false');assert.equal(await pageMenu.isVisible(), false); };
+    await folded();
+    for (const close of [() => page.keyboard.press('Escape'), () => menuButton.click(), () => page.mouse.click(5, 495)]) {
+      await menuButton.click();assert.equal(await menuButton.getAttribute('aria-expanded'), 'true');
+      assert(await pageMenu.isVisible() && await themeLine.isVisible() && await page.locator('.pkg-language summary').isVisible(), 'The phone menu lacks the pages, theme or language');
+      await close();await folded();
+    }
+    await menuButton.click();await themeLine.click();await page.keyboard.press('Escape');assert(await pageMenu.isVisible(), 'Escape closed the menu with its theme list');
+    await page.keyboard.press('Escape');await folded();assert(await menuButton.evaluate(el => el === document.activeElement), 'Focus did not return to the menu button');
     const notice = page.locator('#message'), dismiss = page.getByRole('button', {name: 'Dismiss message', exact: true});
     const inView = () => notice.evaluate(el => { const box = el.getBoundingClientRect();return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; });
     for (const [name, label] of pages) {
-      await page.locator('.pkg-sidebar').getByRole('link', {name: label, exact: true}).click();await ready(name);
+      await openPage(name, label);
       if (await dismiss.isVisible()) await dismiss.click();
       await notice.evaluate(el => { el.textContent = 'A long failure. '.repeat(150);el.className = 'pkg-notice pkg-error';el.hidden = false; });
       await page.evaluate(() => window.scrollTo(0, document.querySelector('main').getBoundingClientRect().bottom + scrollY - innerHeight));
@@ -593,8 +609,8 @@ const {chromium} = require('playwright');
     // Only real unsaved gateway edits ask before leaving.
     const prompts = [], answerPrompt = async prompt => { prompts.push(prompt.message());await prompt.dismiss(); };
     page.on('dialog', answerPrompt);
-    const leaveGateway = () => page.locator('.pkg-sidebar').getByRole('link', {name: 'Settings', exact: true}).click();
-    const openGateway = async () => { await page.locator('.pkg-sidebar').getByRole('link', {name: 'Tailscale gateway', exact: true}).click();await ready('gateway'); };
+    const leaveGateway = async () => { await unfold();await page.locator('.pkg-sidebar').getByRole('link', {name: 'Settings', exact: true}).click(); };
+    const openGateway = async () => { await unfold();await page.locator('.pkg-sidebar').getByRole('link', {name: 'Tailscale gateway', exact: true}).click();await ready('gateway'); };
     await openGateway();
     await page.waitForResponse(response => response.url().endsWith('/api/v1/package/gateway'));
     await leaveGateway();await ready('settings');

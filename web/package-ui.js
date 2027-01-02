@@ -407,7 +407,7 @@
       button.append(text);button.addEventListener("click", function () { menu.open = false;summary.focus();choose(choice[0]); });list.append(button);
     });
     menu.append(summary, list);
-    menu.addEventListener("keydown", function (event) { if (event.key === "Escape" && menu.open) { menu.open = false;summary.focus(); } });
+    menu.addEventListener("keydown", function (event) { if (event.key === "Escape" && menu.open) { event.preventDefault();menu.open = false;summary.focus(); } });
     menu.addEventListener("focusout", function (event) { if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false; });
     document.addEventListener("click", function (event) { if (!menu.contains(event.target)) menu.open = false; });
     return menu;
@@ -610,7 +610,19 @@
     );
     var globe = preferences.querySelector(".pkg-language summary");globe.title = "Language" + (language.code === "en" ? "" : " · " + t("Language"));globe.prepend(icon([["circle", {cx:12,cy:12,r:9}], ["path", {d:"M3 12h18M12 3c5 5.5 5 12.5 0 18-5-5.5-5-12.5 0-18Z"}]]));
     showChoice(preferences.querySelector(".pkg-language"), language.choice, language.names[language.code]);
-    sidebar.replaceChildren(brand, nav, preferences);document.title = pageTitle(document.title);
+    // On a phone, the pages, theme and language stay folded behind this button.
+    var menu = element("button", "pkg-button pkg-menu-button");menu.type = "button";menu.append(icon([["path", {d:"M4 7h16M4 12h16M4 17h16"}]]), element("span", "", t("Menu")));
+    nav.id = "pkg-navigation";menu.setAttribute("aria-controls", nav.id);
+    function openMenu(open) {
+      if (!open && menu.offsetParent && (nav.contains(document.activeElement) || preferences.contains(document.activeElement))) menu.focus({preventScroll: true});
+      sidebar.classList.toggle("pkg-menu-open", open);menu.setAttribute("aria-expanded", String(open));
+    }
+    menu.addEventListener("click", function () { openMenu(!sidebar.classList.contains("pkg-menu-open")); });
+    nav.addEventListener("click", function (event) { if (event.target.closest("a") && !event.metaKey && !event.ctrlKey) openMenu(false); });
+    sidebar.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.defaultPrevented) openMenu(false); });
+    document.addEventListener("click", function (event) { if (!sidebar.contains(event.target)) openMenu(false); });
+    openMenu(false);
+    sidebar.replaceChildren(brand, menu, nav, preferences);document.title = pageTitle(document.title);
     var skip = element("a", "pkg-skip-link", t("Skip to content"));skip.href = "#main-content";document.body.prepend(skip);
     var column = element("div", "pkg-page"), footer = element("footer", "pkg-footer");
     var versions = element("div", "pkg-footer-inner");footer.setAttribute("aria-label", t("Versions"));footer.appendChild(versions);

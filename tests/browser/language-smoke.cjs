@@ -149,6 +149,8 @@ function layoutProblems() {
       for (const text of await page.evaluate(englishTexts, french)) escaped.add(name + ': ' + text);
       for (const width of widths) {
         await page.setViewportSize({width, height: 900});
+        // On a phone, the menu is folded: check what it holds too, also behind a dialog.
+        await page.evaluate(() => { const menu = document.querySelector('.pkg-menu-button');if (menu.checkVisibility() && menu.getAttribute('aria-expanded') !== 'true') menu.click(); });
         for (const problem of await page.evaluate(layoutProblems)) if (!layout.has(width + ' px: ' + problem)) layout.set(width + ' px: ' + problem, name);
         if (evidence) await page.screenshot({path: path.join(evidence, `fr-${name}-${width}.png`), fullPage: !await dialog.count()});
       }
