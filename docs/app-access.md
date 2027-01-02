@@ -36,6 +36,8 @@ If the browser still shows “VPN required”:
 - Turn off the secure DNS provider chosen in the browser (Chrome, Edge, Brave), or go back to **Default protection** in Firefox. A provider chosen there ignores the DNS settings of Headscale, so the browser takes the public path. The automatic setting of Chrome worked in our tests.
 - On Apple devices, try without iCloud Private Relay for that network.
 
+If a Mac opens no site at all once this setting is on, a DNS server typed earlier on its Tailscale network service no longer answers. `networksetup -getdnsservers Tailscale` shows it, and `networksetup -setdnsservers Tailscale empty` removes it.
+
 ## Limits
 
 - **One badge for all.** Access covers all your apps that require the VPN. A device with access could, by cheating, reach one that is not in the list. The sign-in of each app remains the second lock.
