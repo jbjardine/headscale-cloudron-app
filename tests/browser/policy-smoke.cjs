@@ -139,9 +139,9 @@ async function main() {
       fs.mkdirSync(evidence, {recursive: true});
       await page.mouse.move(1269, 889);
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.getByRole('radio', {name: 'Dark', exact: true}).check();
+      await page.locator('.pkg-theme select').selectOption('dark');
       await page.screenshot({path: path.join(evidence, 'headscale-carbone-droits.png')});
-      await page.getByRole('radio', {name: 'Light', exact: true}).check();
+      await page.locator('.pkg-theme select').selectOption('light');
       await page.setViewportSize({width: 390, height: 844});
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({path: path.join(evidence, 'headscale-carbone-mobile.png')});

@@ -53,7 +53,10 @@ const failures = [];
       await dialog.getByRole('button', {name: 'Save and restart', exact: true}).click();
       return dialog;
     };
-    const badge = text => page.locator('#relay-status .pkg-badge', {hasText: new RegExp('^' + text + '$')}).waitFor({timeout: 60000});
+    const badge = async text => {
+      await page.locator('#relay-status .pkg-badge', {hasText: new RegExp('^' + text + '$')}).waitFor({timeout: 60000});
+      await page.locator('#relay-more').evaluate(node => { node.open = true; });
+    };
     await page.goto(base + '/web/settings.html');
     await badge('Off');
     assert.equal(await page.locator('#relay-options').isVisible(), false);

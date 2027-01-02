@@ -97,6 +97,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
     } else { var alone = ui.element("div", "pkg-access-open pkg-access-alone");alone.append(name, detail);head.appendChild(alone); }
     head.appendChild(toggle("user", item, item.on));return node;
   }
+  function byName(a, b) { return a.name.localeCompare(b.name, undefined, {numeric: true}); }
   function plain(text) { return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function remember() {
     ui.remember("headscale-package-opened-app-users", JSON.stringify(Array.from(opened)));
@@ -109,6 +110,7 @@ window.HeadscalePackage.register("apps", function (ui, page) {
   function people(data) {
     var query = plain($("apps-search").value.trim()), owned = new Map(data.users.map(function (item) { return [item.id, []]; })), others = [];
     function match(text) { return plain(text).includes(query); }
+    data.users.sort(byName);data.devices.sort(byName);data.groups.sort(byName);
     data.devices.forEach(function (item) { (owned.get(item.userId) || others).push(item); });
     opened.forEach(function (id) { if (!(owned.get(id) || []).length) opened.delete(id); });
     var users = data.users.map(function (item) {

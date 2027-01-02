@@ -1,20 +1,20 @@
 <!doctype html>
 <html lang="en"><head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="darkreader-lock"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Devices · Headscale</title><link rel="icon" href="/web/headscale-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/web/package-ui.css">
   <script src="/web/language.js"></script><script src="/web/config.js"></script><script src="/web/package-ui.js" defer></script><script src="/web/devices.js" defer></script>
 </head><body class="pkg-shell">
   <aside class="pkg-sidebar"></aside><main class="pkg-main">
-    <h1>Devices</h1>
+    <h1>Devices</h1><p id="device-count" class="pkg-muted" aria-live="polite"></p>
+    <div class="pkg-mast-actions"><button id="refresh-devices" class="pkg-button" type="button">Refresh</button><a class="pkg-button pkg-primary" href="/web/keys.html">Connect a device</a></div>
     <div id="message" role="status" aria-live="polite" hidden></div>
-    <div class="pkg-toolbar">
+    <div class="pkg-toolbar pkg-toolbar-line">
       <div class="pkg-search"><label for="device-search">Find a machine</label><input id="device-search" type="search" placeholder="Name, user or IP address" autocomplete="off"></div>
       <div class="pkg-filter"><label for="device-user">User</label><select id="device-user"><option value="">All users</option></select></div>
-      <div class="pkg-filter"><label for="device-sort">Sort by</label><select id="device-sort"><option value="name">Name</option><option value="id">ID</option><option value="lastSeen">Last seen</option></select></div>
+      <div class="pkg-filter"><label for="device-sort">Sort by</label><select id="device-sort"><option value="name">Sorted by name</option><option value="lastSeen">Sorted by last seen</option><option value="id">Sorted by ID</option></select></div>
       <button id="group-users" class="pkg-button" type="button" aria-pressed="true">Group by user</button>
-      <a class="pkg-button pkg-primary" href="/web/keys.html">Connect a device</a><button id="refresh-devices" class="pkg-button" type="button">Refresh</button>
     </div>
-    <p id="device-count" class="pkg-field-help" aria-live="polite"></p><div id="devices" aria-live="polite"><p class="pkg-empty">Loading machines…</p></div>
+    <div id="devices" aria-live="polite"><p class="pkg-empty">Loading machines…</p></div>
     <details class="pkg-card"><summary>Register a machine with a registration key</summary>
       <p class="pkg-field-help">Local accounts only. OIDC accounts use their identity provider.</p>
       <form id="register-device"><label for="register-user">Headscale user</label><select id="register-user" required></select>

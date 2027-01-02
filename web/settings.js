@@ -1,8 +1,7 @@
 window.HeadscalePackage.register("settings", function (ui, page) {
   "use strict";
   var $ = page.id, t = ui.t;
-  $("login-server").value = "";$("login-server").placeholder = t("Loading…");$("theme").value = ui.stored("headscale-package-theme", "light");
-  $("theme").addEventListener("change", function () { ui.theme($("theme").value); });
+  $("login-server").value = "";$("login-server").placeholder = t("Loading…");ui.themeSelect($("theme"));
   ui.languageSelect($("language"));
   async function connection() {
     $("test-connection").disabled = true;$("server-status").textContent = t("Checking connection…");
@@ -65,10 +64,12 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   function showRelay(data) {
     var badge = ui.element("span", "pkg-badge"), text;
     if (data.editable === false) {
-      $("relay-form").hidden = true;badge.textContent = t("Managed by hand");
+      $("relay-more").hidden = true;badge.textContent = t("Managed by hand");
       $("relay-status").replaceChildren(badge, document.createTextNode(ui.serverText(data.reason)));return;
     }
-    relay = data;$("relay-form").hidden = false;
+    relay = data;$("relay-form").hidden = false;$("relay-more").hidden = false;
+    // What needs attention is never folded away.
+    if (data.stunUnreached || data.running && !data.verifyClients) $("relay-more").open = true;
     if (data.running === null) { badge.textContent = t("Unknown");text = t("Headscale did not report the relay state."); }
     else if (data.running !== data.enabled) { badge.textContent = data.running ? t("On") : t("Off");text = t("The saved setting is not active yet. Save again to restart Headscale."); }
     else if (data.running) {
@@ -90,7 +91,7 @@ window.HeadscalePackage.register("settings", function (ui, page) {
   async function loadRelay() {
     mainName = await mainApp;
     try { showRelay(await ui.api("/api/v1/package/relay")); }
-    catch (error) { $("relay-form").hidden = true;$("relay-status").textContent = t("Relay settings unavailable: {reason}", {reason: error.message}); }
+    catch (error) { $("relay-more").hidden = true;$("relay-status").textContent = t("Relay settings unavailable: {reason}", {reason: error.message}); }
   }
   ["relay-enabled", "relay-ipv4", "relay-ipv6", "relay-public", "relay-verify"].forEach(function (id) { $(id).addEventListener("input", relayChanged); });
   ["ipv4", "ipv6"].forEach(function (name) { $("relay-" + name).addEventListener("input", function () { addressError(name); }); });

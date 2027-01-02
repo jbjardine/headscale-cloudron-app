@@ -1,5 +1,25 @@
 // Loaded in <head>, before the page shows. English is the source text and needs no
 // file; web/lang/<code>.json holds every other language, keyed by that text.
+// The theme is set here too, so that a page never starts in the wrong one.
+(function () {
+  "use strict";
+  var STORE = "headscale-package-color-mode", dark = matchMedia("(prefers-color-scheme: dark)");
+  // Before 1.3.2 the console stored "light" by itself: only the other choices came from the person.
+  function choice() {
+    try {
+      var value = localStorage.getItem(STORE) || localStorage.getItem("headscale-package-theme").replace("light", "system");
+      if (["light", "dark", "system"].includes(value)) return value;
+    } catch (_) { /* Nothing stored, or private browsing. */ }
+    return "system";
+  }
+  var chosen = choice();
+  function show() { document.documentElement.dataset.theme = chosen === "system" ? (dark.matches ? "dark" : "light") : chosen; }
+  show();dark.addEventListener("change", show);
+  window.HeadscaleTheme = {
+    get choice() { return chosen; },
+    choose: function (value) { chosen = value;show();try { localStorage.setItem(STORE, value); } catch (_) { /* Kept for this page only. */ } }
+  };
+})();
 (function () {
   "use strict";
   var STORE = "headscale-package-language", names = {en: "English", fr: "Français"};

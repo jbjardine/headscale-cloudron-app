@@ -311,14 +311,18 @@ const {chromium} = require('playwright');
     assert.equal(await disposable.count(), 0);
     // Each address can be copied on its own.
     const opened = page.locator('[data-node-id="' + fixtureNodes[2].id + '"]'), addresses = realNodes.find(n => n.id === fixtureNodes[2].id).ipAddresses;
-    await opened.locator('summary').click();
+    const quick = opened.locator('.pkg-entry-copy'), details = opened.locator('.pkg-entry-body');
+    await quick.click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), addresses.find(address => !address.includes(':')));
+    assert.equal(await details.isVisible(), false, 'Copying from the list opened the machine');
+    await opened.locator('summary').click({position: {x: 60, y: 20}});
     for (const address of addresses) {
-      await opened.getByRole('button', {name: 'Copy ' + address, exact: true}).click();
-      await opened.getByRole('button', {name: 'Copied ' + address, exact: true}).waitFor();
+      await details.getByRole('button', {name: 'Copy ' + address, exact: true}).click();
+      await details.getByRole('button', {name: 'Copied ' + address, exact: true}).waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), address);
       // A second click during "Copied" must not make that text permanent.
-      await opened.getByRole('button', {name: 'Copied ' + address, exact: true}).click();
-      await opened.getByRole('button', {name: 'Copy ' + address, exact: true}).waitFor({timeout: 5000});
+      await details.getByRole('button', {name: 'Copied ' + address, exact: true}).click();
+      await details.getByRole('button', {name: 'Copy ' + address, exact: true}).waitFor({timeout: 5000});
     }
     await capture('08-devices-addresses');
     // A failed refresh keeps the last list and says so, until a refresh works.
@@ -408,12 +412,12 @@ const {chromium} = require('playwright');
     await page.locator('#versions').getByText(info.version, {exact: true}).waitFor();
     assert.deepEqual(await page.locator('#versions dd').allTextContents(), [info.version, info.headscaleVersion, info.upstreamUiVersion]);
     await capture('07-settings-desktop');
-    await page.getByLabel('Theme', {exact: true}).selectOption('dark');
+    await page.locator('#theme').selectOption('dark');
     await page.getByRole('link', {name: 'Users', exact: true}).click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await page.getByRole('link', {name: 'Settings', exact: true}).click();
-    assert.equal(await page.getByLabel('Theme', {exact: true}).inputValue(), 'dark');
-    await page.getByLabel('Theme', {exact: true}).selectOption('light');
+    assert.equal(await page.locator('#theme').inputValue(), 'dark');
+    await page.locator('#theme').selectOption('light');
     await page.getByRole('link', {name: 'Tailscale gateway', exact: true}).first().click();
     await page.getByRole('button', {name: 'Save', exact: true}).waitFor({state: 'visible'});
     await page.waitForFunction(() => document.getElementById('save')?.disabled === false);
@@ -476,6 +480,15 @@ const {chromium} = require('playwright');
         });
         assert.equal(layout.overlaps, false, name + ': navigation overlaps');
         assert.equal(layout.overflow, false, name + ': horizontal overflow at ' + size);
+        if (name === 'users' || name === 'devices') {
+          // Lists, fields and buttons of the toolbar share one height; values share one column.
+          const aligned = await page.evaluate(() => {
+            const sizes = [...document.querySelectorAll('.pkg-toolbar :is(input, select, button)')].map(node => Math.round(node.getBoundingClientRect().height));
+            const columns = [...document.querySelectorAll('.pkg-rows')].flatMap(list => [...list.querySelectorAll(':scope > .pkg-row > summary > :is(.pkg-entry-copy, .pkg-entry-name + .pkg-entry-cell)')]).filter(node => node.checkVisibility()).map(node => Math.round(node.getBoundingClientRect().left));
+            return {heights: new Set(sizes).size, columns: new Set(columns).size, rows: columns.length};
+          });
+          assert(aligned.rows > 0 && aligned.heights === 1 && aligned.columns === 1, name + ': controls or columns are not aligned at ' + size + ' ' + JSON.stringify(aligned));
+        }
         if (!shared) shared = layout.shared;else assert.deepEqual(layout.shared, shared, 'Page changed the shared interface: ' + name);
         if (name === 'devices' && size === 'mobile') {
           const lines = await page.locator('[data-group-user-id="' + fixtureUsers[1].id + '"] > summary .pkg-entry-name').evaluate(el => {const range = document.createRange();range.selectNodeContents(el);return range.getClientRects().length;});
@@ -486,12 +499,12 @@ const {chromium} = require('playwright');
       }
     }
     await page.setViewportSize({width: 1366, height: 900});
-    await page.getByLabel('Theme', {exact: true}).selectOption('dark');
+    await page.locator('#theme').selectOption('dark');
     for (const [name, label] of pages) {
       await page.locator('.pkg-sidebar').getByRole('link', {name: label, exact: true}).click();await ready(name);
       assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');await capture(name + '-dark');
     }
-    await page.getByLabel('Theme', {exact: true}).selectOption('light');
+    await page.locator('#theme').selectOption('light');
     await page.goto(base + '/web/users.html');await ready('users');
     await page.evaluate(() => { window.headscaleDocumentProbe = true; });
     await page.locator('.pkg-sidebar').getByRole('link', {name: 'Devices', exact: true}).click();await ready('devices');
@@ -501,9 +514,19 @@ const {chromium} = require('playwright');
     await page.goForward();await ready('policy');
     assert.equal(await page.locator('.pkg-sidebar [aria-current=page]').textContent(), 'Access policy');
     assert(await page.evaluate(() => window.headscaleDocumentProbe), 'Back/forward replaced the document');
-    await page.getByRole('radio', {name: 'Dark', exact: true}).check();
+    const themeMenu = page.locator('.pkg-sidebar').getByLabel('Theme', {exact: true});
+    await themeMenu.selectOption('dark');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
-    await page.getByRole('radio', {name: 'Light', exact: true}).check();
+    // The system decides until someone chooses, also where 1.3.1 had stored its own default.
+    await page.emulateMedia({colorScheme: 'dark'});
+    for (const [stored, choice, shown] of [[{}, 'system', 'dark'], [{'headscale-package-theme': 'light'}, 'system', 'dark'], [{'headscale-package-color-mode': 'light'}, 'light', 'light'], [{'headscale-package-theme': 'dark'}, 'dark', 'dark']]) {
+      await page.evaluate(values => { localStorage.removeItem('headscale-package-color-mode');localStorage.removeItem('headscale-package-theme');for (const key in values) localStorage.setItem(key, values[key]); }, stored);
+      await page.reload();await ready('policy');
+      assert.deepEqual([await themeMenu.inputValue(), await page.locator('html').getAttribute('data-theme')], [choice, shown], 'Wrong theme for ' + JSON.stringify(stored));
+    }
+    await page.emulateMedia({colorScheme: 'light'});
+    await themeMenu.selectOption('light');
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     // Results stay on screen beside the control in use, on every page and however the page writes them.
     await page.setViewportSize({width: 390, height: 500});
     const notice = page.locator('#message'), dismiss = page.getByRole('button', {name: 'Dismiss message', exact: true});

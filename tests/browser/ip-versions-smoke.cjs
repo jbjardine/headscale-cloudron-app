@@ -102,6 +102,7 @@ const failures = [];
       await confirm.waitFor({state: 'detached', timeout: 90000});
       await page.getByText('Relay settings saved. Headscale restarted.').waitFor();
     };
+    await page.locator('#relay-more > summary').click();
     await page.getByLabel('Run a relay on this server').check();await saveRelay();
     await relayIpv4.fill('9.9.9.9');
     dialog = await change('Turn IPv6 back on', 'Turn IPv6 back on?', 'Turn IPv6 on');

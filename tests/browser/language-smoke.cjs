@@ -54,11 +54,11 @@ function layoutProblems() {
   });
   scope.querySelectorAll('.pkg-brand').forEach(node => {
     range.selectNodeContents(node);const name = range.getBoundingClientRect(), choices = document.querySelector('.pkg-preferences').getBoundingClientRect();
-    if (name.right > choices.left && name.bottom > choices.top && name.top < choices.bottom) problems.push('the name runs under the theme buttons');
+    if (name.right > choices.left && name.bottom > choices.top && name.top < choices.bottom) problems.push('the name runs under the theme and language menus');
   });
-  scope.querySelectorAll('.pkg-language select').forEach(node => {
-    const style = getComputedStyle(node), arrow = 20;canvas.font = style.font;
-    const needed = Math.max(...Array.from(node.options, option => canvas.measureText(option.text).width)) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + arrow;
+  scope.querySelectorAll('#language').forEach(node => {
+    const style = getComputedStyle(node);canvas.font = style.font;
+    const needed = Math.max(...Array.from(node.options, option => canvas.measureText(option.text).width)) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
     if (needed > node.clientWidth + 1) problems.push('clipped language selector: ' + Math.ceil(needed) + ' px in ' + node.clientWidth);
   });
   return problems;

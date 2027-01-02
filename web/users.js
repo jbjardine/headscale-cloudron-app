@@ -19,17 +19,18 @@ window.HeadscalePackage.register("users", function (ui, page) {
       if (sort === "created") return (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
       return ui.userName(a).localeCompare(ui.userName(b), undefined, {sensitivity: "base"});
     });
-    $("user-count").textContent = ui.n(users.length, "{shown} of {count} users", "{shown} of {count} users", {shown: filtered.length});$("users").replaceChildren();
+    $("user-count").textContent = filtered.length === users.length ? ui.n(users.length, "{count} user", "{count} users") : ui.n(users.length, "{shown} of {count} user", "{shown} of {count} users", {shown: filtered.length});$("users").replaceChildren();
     if (!filtered.length) { $("users").appendChild(ui.element("p", "pkg-empty", users.length ? t("No users match your search.") : t("Create a user to register your first machine.")));return; }
+    var rows = ui.element("div", "pkg-rows pkg-rows-plain");
     filtered.forEach(function (user) {
       var id = String(user.id), name = ui.userName(user), devices = nodes.filter(function (node) { return userId(node) === id; });
       var allKeys = keys.filter(function (key) { return userId(key) === id; }), active = allKeys.filter(function (key) { return ui.keyState(key) === "Active"; });
-      var card = ui.element("details", "pkg-entry");card.dataset.userId = id;card.open = expanded.has(id);
-      var summary = ui.element("summary"), title = ui.element("span", "pkg-entry-name", name);title.appendChild(ui.element("span", "pkg-entry-id", "#" + id));summary.appendChild(title);
+      var card = ui.element("details", "pkg-entry pkg-row");card.dataset.userId = id;card.open = expanded.has(id);
+      var summary = ui.element("summary"), title = ui.element("span", "pkg-entry-name", name);summary.appendChild(title);
       summary.addEventListener("click", function () { if (card.open) expanded.delete(id);else expanded.add(id); });
-      summary.appendChild(ui.element("span", "pkg-entry-meta", ui.n(devices.length, "{count} machines", "{count} machines") + " · " + ui.n(active.length, "{count} active keys", "{count} active keys")));card.appendChild(summary);
+      summary.append(ui.element("span", "pkg-entry-cell", ui.n(devices.length, "{count} machine", "{count} machines")), ui.element("span", "pkg-entry-cell", active.length ? ui.n(active.length, "{count} active key", "{count} active keys") : ""));card.appendChild(summary);
       var content = ui.element("div", "pkg-entry-body"), facts = ui.element("dl", "pkg-facts");
-      fact(facts, t("Username"), user.name || name);fact(facts, t("Email"), user.email || t("Not set"));fact(facts, t("Created"), ui.date(user.createdAt));content.appendChild(facts);
+      fact(facts, t("Username"), user.name || name);fact(facts, t("Email"), user.email || t("Not set"));fact(facts, t("Created"), ui.date(user.createdAt));fact(facts, t("ID"), id);content.appendChild(facts);
       var actions = ui.element("div", "pkg-actions");actions.append(link(t("View machines"), "/web/devices.html?user=" + encodeURIComponent(id)), link(t("Create enrollment key"), "/web/keys.html?user=" + encodeURIComponent(id)));
       if (user.provider !== "oidc") {
         var rename = ui.element("button", "pkg-button", t("Rename user"));rename.type = "button";
@@ -48,9 +49,10 @@ window.HeadscalePackage.register("users", function (ui, page) {
         }, true);
       });actions.appendChild(remove);content.appendChild(actions);content.appendChild(ui.element("h3", "", t("Active enrollment keys")));
       if (active.length) content.appendChild(ui.keyTable(active.slice(-5), expire));else content.appendChild(ui.element("p", "pkg-muted", t("No active enrollment keys for this user.")));
-      var history = ui.element("a", "pkg-inline-link", ui.n(allKeys.length, "View all {count} enrollment keys", "View all {count} enrollment keys"));history.href = "/web/keys.html?user=" + encodeURIComponent(id);content.appendChild(history);
-      card.appendChild(content);$("users").appendChild(card);
+      if (allKeys.length) { var history = ui.element("a", "pkg-inline-link", ui.n(allKeys.length, "View the enrollment key", "View all {count} enrollment keys"));history.href = "/web/keys.html?user=" + encodeURIComponent(id);content.appendChild(history); }
+      card.appendChild(content);rows.appendChild(card);
     });
+    $("users").appendChild(rows);
   }
   async function load() {
     var version = ++loading;$("refresh-users").disabled = true;

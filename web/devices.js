@@ -406,12 +406,21 @@ window.HeadscalePackage.register("devices", function (ui, page) {
     dialog.showModal();heading.focus();
   }
   function device(node) {
-    var id = String(node.id), name = nodeName(node), card = ui.element("details", "pkg-entry");card.dataset.nodeId = id;card.open = expanded.has(id);
+    var id = String(node.id), name = nodeName(node), card = ui.element("details", "pkg-entry pkg-row");card.dataset.nodeId = id;card.open = expanded.has(id);
     var summary = ui.element("summary"), dot = ui.element("span", "pkg-state-dot" + (node.online ? " pkg-state-dot-online" : ""));dot.setAttribute("aria-hidden", "true");summary.appendChild(dot);
     summary.addEventListener("click", function () { if (card.open) expanded.delete(id);else expanded.add(id); });
-    var title = ui.element("span", "pkg-entry-name", name);title.appendChild(ui.element("span", "pkg-entry-id", "#" + id));summary.appendChild(title);
+    var title = ui.element("span", "pkg-entry-name", name);summary.appendChild(title);
     var newer = replacement(node);if (newer) title.appendChild(ui.element("span", "pkg-badge pkg-transfer-badge", t("User change to finish")));
-    summary.appendChild(ui.element("span", "pkg-entry-meta", (node.online ? t("Online") : t("Offline")) + " · " + (node.ipAddresses || []).join(" · ")));card.appendChild(summary);
+    if (!grouped) summary.appendChild(ui.element("span", "pkg-entry-cell", userName(node)));
+    // The address people copy most: IPv4, or IPv6 when it is the only one. The others are in the details.
+    var ips = node.ipAddresses || [], address = ips.find(function (ip) { return !ip.includes(":"); }) || ips[0], cell = ui.element("span", "pkg-entry-cell");
+    if (address) {
+      var quick = ui.element("button", "pkg-entry-copy", address);quick.type = "button";quick.title = t("Copy");quick.setAttribute("aria-label", t("Copy {address}", {address: address}));
+      quick.addEventListener("click", function (event) { event.preventDefault();event.stopPropagation();ui.copy(address, quick); });cell.appendChild(quick);
+    }
+    var seen = Date.parse(node.lastSeen) > 0, state = ui.element("span", "pkg-entry-cell pkg-entry-state", node.online ? t("Online") : seen ? t("Seen {when}", {when: ui.ago(node.lastSeen)}) : t("Never connected"));
+    if (!node.online && seen) state.title = ui.date(node.lastSeen);
+    summary.append(cell, state);card.appendChild(summary);
     var content = ui.element("div", "pkg-entry-body"), facts = ui.element("dl", "pkg-facts");
     fact(facts, t("User"), userName(node));fact(facts, t("Hostname"), node.name || name);fact(facts, t("Addresses"), (node.ipAddresses || []).length ? "" : t("Not assigned"));
     (node.ipAddresses || []).forEach(function (ip, index) {
@@ -421,7 +430,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       copy.addEventListener("click", function () { ui.copy(ip, copy); });line.append(text, copy);facts.lastElementChild.appendChild(line);
     });
     fact(facts, t("Last seen"), node.online ? t("Online now") : (Date.parse(node.lastSeen) > 0 ? ui.date(node.lastSeen) : t("Never")));fact(facts, t("Created"), ui.date(node.createdAt));fact(facts, t("Expiry"), Date.parse(node.expiry) > 0 ? ui.date(node.expiry) : t("No expiry"));
-    fact(facts, t("Tags"), nodeTags(node).join(", ") || t("None"));content.appendChild(facts);
+    fact(facts, t("Tags"), nodeTags(node).join(", ") || t("None"));fact(facts, t("ID"), id);content.appendChild(facts);
     var actions = ui.element("div", "pkg-actions");
     action(actions, t("Rename machine"), function () {
       ui.formDialog(t("Rename {name}", {name: name}), "", [{name: "name", label: t("Machine name"), value: name}], t("Save name"), async function (value) {
@@ -480,7 +489,7 @@ window.HeadscalePackage.register("devices", function (ui, page) {
         } else box = referenceNote(result, t("These settings use this machine or its address. Remove or update them first, or another machine may inherit the access:"));
         refs.textContent = box.hidden && !offer ? t("No rule or gateway service names this machine’s address.") : "";refs.hidden = Boolean(offer) || !box.hidden;refs.after(box);if (offer) refs.after(offer);
       });
-    });content.appendChild(actions);
+    }, true);content.appendChild(actions);
     var routes = Array.from(new Set((node.availableRoutes || []).concat(node.subnetRoutes || [], node.approvedRoutes || [])));
     if (routes.length) {
       content.appendChild(ui.element("h3", "", t("Subnet routes")));var form = ui.element("form"), inputs = [];
@@ -502,16 +511,18 @@ window.HeadscalePackage.register("devices", function (ui, page) {
       if (sort === "lastSeen") return (Date.parse(b.lastSeen) || 0) - (Date.parse(a.lastSeen) || 0);
       return nodeName(a).localeCompare(nodeName(b), undefined, {numeric: true, sensitivity: "base"});
     });
-    $("group-users").setAttribute("aria-pressed", String(grouped));$("device-count").textContent = ui.n(nodes.length, "{shown} of {count} machines · {online} online", "{shown} of {count} machines · {online} online", {shown: filtered.length, online: filtered.filter(function (node) { return node.online; }).length});$("devices").replaceChildren();
+    $("group-users").setAttribute("aria-pressed", String(grouped));var online = filtered.filter(function (node) { return node.online; }).length;
+    $("device-count").textContent = filtered.length === nodes.length ? ui.n(nodes.length, "{count} machine · {online} online", "{count} machines · {online} online", {online: online}) :
+      ui.n(nodes.length, "{shown} of {count} machine · {online} online", "{shown} of {count} machines · {online} online", {shown: filtered.length, online: online});$("devices").replaceChildren();
     if (!filtered.length) { $("devices").appendChild(ui.element("p", "pkg-empty", nodes.length ? t("No machines match these filters.") : t("Create an enrollment key to connect your first machine.")));return; }
-    if (!grouped) { filtered.forEach(function (node) { $("devices").appendChild(device(node)); });return; }
+    if (!grouped) { var all = ui.element("div", "pkg-rows pkg-rows-users");filtered.forEach(function (node) { all.appendChild(device(node)); });$("devices").appendChild(all);return; }
     var groups = new Map();filtered.forEach(function (node) { var id = userId(node);if (!groups.has(id)) groups.set(id, {name: userName(node), nodes: []});groups.get(id).nodes.push(node); });
     Array.from(groups.entries()).sort(function (a, b) { return a[1].name.localeCompare(b[1].name, undefined, {sensitivity: "base"}); }).forEach(function (entry) {
-      var id = entry[0], group = entry[1], details = ui.element("details", "pkg-device-group");details.dataset.groupUserId = id;details.open = Boolean(query) || !collapsed.has(id);
+      var id = entry[0], group = entry[1], details = ui.element("details", "pkg-device-group pkg-group");details.dataset.groupUserId = id;details.open = Boolean(query) || !collapsed.has(id);
       var summary = ui.element("summary"), title = ui.element("span", "pkg-entry-name", group.name);summary.appendChild(title);
       summary.addEventListener("click", function () { if (query) return;if (details.open) collapsed.add(id);else collapsed.delete(id);ui.remember("headscale-package-collapsed-users", JSON.stringify(Array.from(collapsed))); });
-      summary.appendChild(ui.element("span", "pkg-entry-meta", ui.n(group.nodes.length, "{count} machines · {online} online", "{count} machines · {online} online", {online: group.nodes.filter(function (node) { return node.online; }).length})));details.appendChild(summary);
-      group.nodes.forEach(function (node) { details.appendChild(device(node)); });$("devices").appendChild(details);
+      summary.appendChild(ui.element("span", "pkg-entry-meta", ui.n(group.nodes.length, "{count} machine · {online} online", "{count} machines · {online} online", {online: group.nodes.filter(function (node) { return node.online; }).length})));details.appendChild(summary);
+      var rows = ui.element("div", "pkg-rows");group.nodes.forEach(function (node) { rows.appendChild(device(node)); });details.appendChild(rows);$("devices").appendChild(details);
     });
   }
   async function load() {
