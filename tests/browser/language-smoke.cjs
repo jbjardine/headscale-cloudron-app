@@ -175,12 +175,26 @@ function layoutProblems() {
         await page.locator('#relay-enabled').check();await inspectDialog('settings-relay', page.locator('#relay-save'));await cancel();
         await inspectDialog('settings-ip', page.locator('#ipv-change'));await cancel();
       } else if (name === 'apps') {
-        // Nobody has access at first; the limits are shown before the feature is turned on.
+        // While it is off, the page asks only for the apps; the limits are shown before it is turned on.
+        const main = page.locator('#apps-switch'), field = page.locator('#apps-domain'), app = page.locator('.pkg-access-app');
+        await page.getByText(tr('Off'), {exact: true}).waitFor();assert.equal(await page.locator('#apps-who').isVisible(), false);
+        await main.click();await page.getByText(tr('Add at least one app address'), {exact: true}).waitFor();
+        await field.fill('not-an-address https://cloud.example.com/login');await field.press('Enter');
+        assert.equal(await field.inputValue(), 'not-an-address');assert.equal(await app.locator('.pkg-entry-name').textContent(), 'cloud.example.com');
+        await inspect('apps-refused', [320]);await field.fill('');
+        await inspectDialog('apps-turn-on', main);
+        assert(await dialog.locator('li').count() >= 3);await cancel();assert.equal(await main.isChecked(), false);
+        await app.getByRole('button').click();assert.equal(await app.count(), 0);
+        await page.locator('.pkg-access-more summary').first().click();
+        // No Cloudron here to turn it on for real: the page reads it as on, the choices go to the server.
+        const turnedOn = route => route.fetch().then(async response => {
+          const json = await response.json();if (json.settings) { json.settings.enabled = true;json.status = {state: 'running', message: ''}; }
+          await route.fulfill({response, json});
+        });
+        await page.route('**/api/v1/package/apps**', turnedOn);
         await page.getByRole('switch', {name: user.name, exact: true}).waitFor();
-        assert.equal(await page.locator('.pkg-switch:checked').count(), 0);
-        await page.locator('#apps-domains').fill('cloud.example.com');
-        await inspectDialog('apps-turn-on', page.locator('#apps-save'));
-        assert.equal(await dialog.locator('li').count(), await page.locator('main .pkg-access-effects li').count());await cancel();
+        await page.getByText(tr('Nobody has access yet. Choose users or devices below.'), {exact: true}).waitFor();
+        assert.equal(await page.locator('#apps-who .pkg-switch:checked').count(), 0);
         // Devices are under their user, closed at first; a choice keeps the list open and the focus in place.
         const owner = page.locator(`#apps-users [data-user-id="${user.id}"]`), nas = owner.locator(`[data-node-id="${nodes[1].id}"]`), counted = count => tr('{count} of {total} with access').replace('{count}', count).replace('{total}', nodes.length);
         assert.equal(await nas.isVisible(), false);
@@ -191,6 +205,7 @@ function layoutProblems() {
         await page.waitForFunction(id => document.activeElement.closest('[data-node-id]')?.dataset.nodeId === id && document.activeElement.matches('.pkg-access-deny'), String(nodes[1].id));
         await inspect('apps-access', [1366, 320]);
         await page.locator('#apps-search').fill('atelier');assert.equal(await owner.locator('[data-node-id]:visible').count(), 1);await page.locator('#apps-search').fill('');
+        await page.unroute('**/api/v1/package/apps**', turnedOn);
       } else if (name === 'gateway') {
         // A refusal of the server is shown in French.
         await page.locator('#allowed-sources').fill('not-an-address');

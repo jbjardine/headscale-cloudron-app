@@ -199,6 +199,7 @@ const connect = platform => async page => {
 
 const openAppUsers = async page => {
   for (const name of appUsers) await page.getByRole('button', {name: 'Devices of ' + name, exact: true}).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
 };
 
 // fit: enlarge the viewport to the document, so that the sidebar reaches the bottom.
@@ -232,8 +233,8 @@ const SHOTS = [
     await dialog.getByLabel('Which system accounts?', {exact: true}).selectOption('autogroup:nonroot');
     await dialog.getByRole('heading', {name: 'Allow SSH access', exact: true}).click();
   }},
-  {name: 'app-access', view: 'apps', viewport: {width: 1366, height: 1200}, docs: 'app-access.png', async steps(page) {
-    await page.locator('#apps-status').getByText('On', {exact: true}).waitFor();
+  {name: 'app-access', view: 'apps', viewport: {width: 1366, height: 1190}, docs: 'app-access.png', async steps(page) {
+    await page.locator('#apps-state').getByText('On', {exact: true}).waitFor();
     await openAppUsers(page);
   }},
   {name: 'gateway', view: 'gateway', fit: true, async steps(page) {

@@ -11,8 +11,9 @@ Cloudron can limit an app to its own VPN with **Access control → Require VPN**
 ## Turn it on
 
 1. In Cloudron, keep your VPN app under **Network → VPN protection** and enable **Require VPN** on each app to protect. Do not enable it on this Headscale app.
-2. Open **App access** in the console and turn on the users, groups or devices that may open these apps. Nobody has access at first.
-3. Enter the addresses of the apps, such as `cloud.example.com`, then choose **Turn on** and read the [limits](#limits) shown.
+2. Open **App access** in the console and add the addresses of these apps, such as `cloud.example.com`. Turn on the switch at the top and read the [limits](#limits) shown.
+3. Under **Who has access**, turn on the users, groups or devices that may open these apps. Nobody has access at first.
+4. On each of these devices, keep **Use Tailscale DNS settings** on in the Tailscale app.
 
 A user or a group gives access to the devices it has at that moment. A device added later waits for your choice.
 

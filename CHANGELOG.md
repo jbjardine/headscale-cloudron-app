@@ -2,7 +2,8 @@
 
 ## 1.3.1 - 2027-01-02
 
-- Find each device under its user in **App access**. A user shows how many of its devices have access and how many wait for your choice; open it to set each device to Auto, Allow or Block. A search finds a user, a group or a device. Access does not change with this update.
+- **App access** has a new, simpler page. One switch and your apps are at the top: add or remove them one by one, or paste several addresses. Who has access appears once it is on, and the explanations are folded under **Help**.
+- Find each device under its user, as on the other pages. A user shows how many of its devices have access and how many wait for your choice; open it to set each device to Auto, Allow or Block. A search finds a user, a group or a device. Access does not change with this update.
 
 ## 1.3.0 - 2027-01-01
 

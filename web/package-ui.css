@@ -128,26 +128,34 @@
 .pkg-key-id { white-space: nowrap; font-family: ui-monospace, monospace; }
 .pkg-empty { padding: 18px; border: 1px dashed var(--pkg-border); border-radius: 7px; color: var(--pkg-muted); }
 .pkg-inline-link { font-weight: 600; }
-.pkg-access-row { display: flex; align-items: center; gap: 8px 14px; min-height: 58px; padding: 8px 0; }
-.pkg-access-list > * { border-top: 1px solid var(--pkg-border); }
-.pkg-access-list > .pkg-empty { border: 1px dashed var(--pkg-border); }
+.pkg-access-row { display: flex; align-items: center; gap: 8px 14px; min-height: 58px; padding: 9px 18px; }
+.pkg-access-main { margin-top: 24px; }
+.pkg-main .pkg-toolbar + .pkg-error { margin: -8px 0 14px; }
 .pkg-access-name { flex: 1 1 130px; min-width: 0; }
 .pkg-access-detail { display: block; color: var(--pkg-muted); font-size: 13px; overflow-wrap: anywhere; }
-.pkg-access-user > .pkg-access-row { padding: 0; }
-.pkg-access-open { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 58px; padding: 8px 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.pkg-access-open::before { content: "›"; flex: none; width: 14px; font-size: 24px; line-height: 1; text-align: center; }
-.pkg-access-open[aria-expanded=true]::before { transform: rotate(90deg); }
-.pkg-access-open:hover .pkg-entry-name { text-decoration: underline; text-underline-offset: 3px; }
-.pkg-access-open:focus-visible, .pkg-access-choice button:focus-visible { outline: 3px solid var(--pkg-focus); outline-offset: 2px; }
-.pkg-access-alone { padding-left: 24px; }
-.pkg-access-devices { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 0 32px; margin: 0 0 14px 24px; }
-.pkg-access-device { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--pkg-border); }
-.pkg-access-device .pkg-entry-name { font-size: 15px; font-weight: 400; }
-.pkg-access-state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border: 1px solid var(--pkg-control-border); border-radius: 50%; }
-.pkg-access-on { color: var(--pkg-accent); }
-.pkg-access-on::before { border-color: #19a873; background: #19a873; }
+.pkg-access-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 9px; }
+.pkg-access-app { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; margin: 0; padding: 4px 4px 4px 18px; }
+.pkg-access-app .pkg-entry-name { min-width: 0; font-size: 15px; }
+.pkg-access-remove { flex: none; width: 44px; height: 44px; border: 0; border-radius: 6px; background: none; color: var(--pkg-muted); font: 22px/1 var(--pkg-font); cursor: pointer; }
+.pkg-access-remove:hover { background: var(--pkg-soft); color: var(--pkg-ink); }
+#apps-who > .pkg-toolbar { margin-top: 0; }
+.pkg-access-more { display: flex; flex-wrap: wrap; gap: 0 26px; margin: 16px 0 34px; }
+.pkg-access-more > details[open] { flex: 1 1 100%; }
+.pkg-access-more summary { width: fit-content; padding: 8px 0; color: var(--pkg-muted); font-size: 14px; }
+.pkg-device-group.pkg-access-user { padding: 0 14px; }
+.pkg-access-user > .pkg-access-row { padding: 0 4px; }
+.pkg-access-open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 58px; padding: 8px 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pkg-access-open::after { content: "›"; flex: none; width: 14px; font-size: 24px; line-height: 1; text-align: center; }
+.pkg-access-open[aria-expanded=true]::after { transform: rotate(90deg); }
+.pkg-access-open:focus-visible, .pkg-access-choice button:focus-visible, .pkg-access-remove:focus-visible { outline: 3px solid var(--pkg-focus); outline-offset: 2px; }
+.pkg-access-alone { cursor: default; }
+.pkg-access-alone::after { visibility: hidden; }
+.pkg-access-devices { padding-bottom: 12px; }
+.pkg-device-group .pkg-access-device { margin: 0 0 6px; min-height: 50px; padding: 6px 10px 6px 16px; }
+.pkg-access-device .pkg-entry-name { flex: 1; min-width: 0; font-size: 15px; }
+.pkg-access-state { color: var(--pkg-muted); font-size: 13px; }
+.pkg-access-dot-waiting { background: #c98a1b; }
 .pkg-access-waiting { color: #7a5206; font-weight: 700; }
-.pkg-access-waiting::before { border-color: #c98a1b; background: #c98a1b; }
 .pkg-access-badge { margin: 0 0 0 8px; background: #fdf0d5; color: #5f3f05; vertical-align: 1px; }
 .pkg-access-choice { display: flex; flex: none; gap: 2px; padding: 2px; border: 1px solid var(--pkg-border); border-radius: 8px; background: var(--pkg-soft); }
 .pkg-access-choice button { min-height: 34px; padding: 4px 11px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--pkg-muted); font: inherit; font-size: 13px; cursor: pointer; }
@@ -165,8 +173,12 @@
 .pkg-access-effects li { margin: 7px 0; }
 @media (forced-colors: active) { .pkg-access-choice button[aria-pressed=true] { forced-color-adjust: none; border-color: Highlight !important; background: Highlight !important; color: HighlightText !important; } .pkg-switch::before { background: ButtonText; } .pkg-switch:checked::before { background: Highlight; } }
 @media (prefers-reduced-motion: reduce) { .pkg-switch, .pkg-switch::before { transition: none; } }
-@media (max-width: 700px) { .pkg-access-devices { margin-left: 8px; } .pkg-access-choice button { padding-inline: 9px; } }
-@media (max-width: 480px) { .pkg-access-device .pkg-access-name { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; } .pkg-access-choice, .pkg-access-choice button { flex: 1; } }
+@media (max-width: 650px) {
+  .pkg-access-open { flex-wrap: wrap; gap: 0 12px; position: relative; padding-right: 26px; }
+  .pkg-access-open::after { position: absolute; right: 4px; }
+  .pkg-access-open .pkg-entry-name { width: 100%; }
+}
+@media (max-width: 560px) { .pkg-access-device { flex-wrap: wrap; } .pkg-access-choice { flex: 1 1 100%; } .pkg-access-choice button { flex: 1; } }
 :root[data-theme=dark] .pkg-note, :root[data-theme=dark] .pkg-notice { background: #284b39; color: #d8f2e0; }
 :root[data-theme=dark] .pkg-error { background: #452c24; color: #ffd8cb; }
 :root[data-theme=dark] .pkg-badge-active { background: #284b39; color: #b8efc9; }
